@@ -92,6 +92,17 @@ Copyright (c) 2026 a0とnonkyuruの駅攻略
          車両の下の影の板と夜の前照灯(world.ts)・距離標(way.ts)・ホームの床の案内と駅のサイン(station.ts・signs.ts)。
          keio_elevated_3d.html の該当の箇所の注釈に「tokyo-subway-simulator〔MIT〕…を参考」と書いた。
 
+2c. tokyo-platform …… 作り方の一部を参考にした(2026-12 利用者指示「床・ナンバリングと時計・レンズと太陽」。コードは写していない。
+   考え方を京王のエンジンの形で書き直した)
+   https://github.com/norio/tokyo-platform
+   Copyright (c) 2026 norio
+   ライセンス:MIT License(上のリポジトリの LICENSE)。参考にしたのはプログラム(MIT)の部分だけで、そのリポジトリの画像・音・
+         模型などの素材(CC0 のものを含む。そのリポジトリの CREDITS.md の扱い)は使っていない。
+   参考にした所:ホームの床の目地を画素の幅で平均してちらつかせない塗り(deck.ts・materials.ts)・駅名標の駅番号とホームの吊り時計
+         (stationSigns.ts)・レンズの癖(周辺減光・色収差・粒状)と、太陽のまぶしさを奥行きで遮る考え(optics.ts・daylight.ts)。
+         駅ナンバリングの記号と番号(KO04〜KO13)は京王電鉄が公表している駅番号。記号の意匠(角丸の四角・枠の色)は推定。
+         keio_elevated_3d.html の該当の箇所の注釈に「tokyo-platform〔MIT〕…を参考」と書いた。
+
 3. フォント …… 同梱していない。表示器・看板の文字は閲覧環境のゴシック体(IPAゴシック・Noto Sans JP・
    ヒラギノ角ゴ など、端末にあるもの)で描く。
    ※Blender 用モデル v4 の説明(reference/keio8000_v4/README.md)には Noto Sans CJK JP Bold の部分集合

@@ -21,7 +21,9 @@ const X = require('./stub_three')(path,
   'PEOPLE:(typeof PEOPLE!=="undefined"?PEOPLE:[]),scene:scene,STD:STD,POLES:(typeof POLES!=="undefined"?POLES:[]),' +
   'TURNOUTS:TURNOUTS,prjXY:prjXY,INO:INO,INO_PLAT:INO_PLAT,XR:XR,RAW:RAW,LAT0:LAT0,LON0:LON0,MLAT:MLAT,MLON:MLON,VIA_COLS:VIA_COLS,lodStruct:lodStruct,camera:camera,' +
   'trains:trains,stepWorld:stepWorld,FLOW:FLOW,stopPosOf:stopPosOf,CAR_HALF:CAR_HALF,placeTrain:placeTrain,trainPSD:trainPSD,' +
-  'PSD_MARKS:(typeof PSD_MARKS!=="undefined"?PSD_MARKS:null)');
+  'PSD_MARKS:(typeof PSD_MARKS!=="undefined"?PSD_MARKS:null),' +
+  'SIGN_NUMS:(typeof SIGN_NUMS!=="undefined"?SIGN_NUMS:null),CLOCKS:(typeof CLOCKS!=="undefined"?CLOCKS:null),' +
+  'CLOCK:(typeof CLOCK!=="undefined"?CLOCK:null),clockDraw:(typeof clockDraw!=="undefined"?clockDraw:null)');
 
 /* ---- 検証側が独立に持つ寸法 -------------------------------------------- */
 const REF = {
@@ -395,6 +397,20 @@ ok('乗務員モニターを置かない', !X.STRUCT.some((q) => q.tag === '乗�
   ok('駅名標の数', badN === null, '1ホーム' + REF.SIGN_PER_PLAT + '組以上', badN ? badN.join(' ') : n + '面');
   ok('駅名標の左右の駅名が見る向きと合う', badLR === null, '全て', badLR ? badLR.join(' ') : '全て');
   ok('看板の駅名がその駅', badSt === null, '全て', badSt ? badSt.join(' ') : '全て');
+  // 駅名標がホームの柱に貫かれない(2026-12。以前はホームの中ほどの1枚が樹状柱の真上に吊られ、柱が板の真ん中を通っていた)。
+  // 板は s の向きに幅 w・off の向きに厚さ 0.1m(両面と枠)。柱は登録簿 STRUCT の 'ホームの柱' の範囲で、板の高さまで届く物
+  let badCol = null, nS = 0;
+  for (const g of X.SIGNS) {
+    if (g.k >= 3 * X.STA.length || g.k % 3 === 2 || (g.face !== 1 && g.face !== -1)) continue;
+    nS++;
+    for (const e of X.STRUCT) {
+      if (e.tag !== 'ホームの柱' || e.y1 <= g.y0 || e.y0 >= g.y1) continue;
+      if (g.s + g.w / 2 > e.s0 && g.s - g.w / 2 < e.s1 && g.off + 0.05 > e.o0 && g.off - 0.05 < e.o1) {
+        if (!badCol) badCol = [X.STA[Math.floor(g.k / 3)].n, 's=' + g.s.toFixed(1), '柱 s=' + ((e.s0 + e.s1) / 2).toFixed(1)];
+      }
+    }
+  }
+  ok('駅名標が柱に貫かれない', badCol === null && nS > 0, '全て', badCol ? badCol.join(' ') : nS + '面');
 }
 
 /* ---- 4. 公表デザインの要点が形になっている ----------------------------------- */
@@ -823,6 +839,64 @@ const w = (s, n) => String(s) + ' '.repeat(Math.max(0, n -
   }
   ok('ホームドアの号車の板と床の案内', X.PSD_MARKS !== null && !bad && pl.length === nOpen && fl.length >= MK.FRAC * nOpen,
     '板=開口の数・戸袋の上/床≥' + (MK.FRAC * 100) + '%・ホームの上・井戸に掛からない', bad ? bad.join(' ') : '板 ' + pl.length + '/' + nOpen + '・床 ' + fl.length);
+}
+/* ---- 駅ナンバリングとホームの時計(2026-12 利用者指示) ----
+   番号は検証側の表(京王線の記号 KO。公表の番号)。時計は1ホームに1か所以上・ホームの上・下端がホーム面+2.2m 以上・階段と EV の上でない・
+   駅名標と柱に当たらない・文字盤は線路の向き。針は世界時間を進めて、検証側の時刻(昼=12:00 から)と角度を比べる */
+{
+  const KO = { '笹塚': 'KO04', '代田橋': 'KO05', '明大前': 'KO06', '下高井戸': 'KO07', '桜上水': 'KO08',
+               '上北沢': 'KO09', '八幡山': 'KO10', '芦花公園': 'KO11', '千歳烏山': 'KO12', '仙川': 'KO13' };
+  const N = X.SIGN_NUMS || [];
+  let badN = X.SIGN_NUMS ? null : ['登録簿なし'];
+  X.STA.forEach((st, i) => { for (const v of [0, 1]) { const e = N.find((q) => q.i === i && q.v === v);
+    if ((!e || e.code !== KO[st.n]) && !badN) badN = [st.n + '(' + v + ')', e ? e.code : 'なし', '≠' + KO[st.n]]; } });
+  ok('駅名標の駅ナンバリング', badN === null && N.length === 2 * X.STA.length, 'KO04〜KO13・両種の駅名標', badN ? badN.join(' ') : N.length + '枚');
+
+  const CK = { PLAT_H: 1.10, HEAD: 2.2, EDGE: 0.3, WELL: 1.0, SIGN: 3.0, COL: 0.05, ALIGN: 0.99, NEAR: 30, BASE: 12 * 3600, STEP: 0.5, NSTEP: 151, TOL: 0.2 };
+  const C = X.CLOCKS || [];
+  let badC = X.CLOCKS ? null : ['登録簿なし'], nPl = 0;
+  const platOf = (s, o) => X.PLATS.find((q) => s >= q.x0 && s <= q.x1 && o > q.edge(s, -1) + CK.EDGE && o < q.edge(s, 1) - CK.EDGE);
+  for (const q of X.PLATS) { const n = C.filter((k) => platOf(k.s, k.off) === q).length; if (n >= 1) nPl++; else if (!badC) badC = ['時計の無いホーム s=' + q.x0.toFixed(0) + '〜' + q.x1.toFixed(0)]; }
+  for (const k of C) {
+    const q = platOf(k.s, k.off), at = k.st + ' s=' + k.s.toFixed(1);
+    if (!q) { badC = badC || [at, 'ホームの外']; continue; }
+    if (k.yb < q.y + CK.PLAT_H + CK.HEAD) badC = badC || [at, '下端 ' + (k.yb - q.y - CK.PLAT_H).toFixed(2) + 'm'];
+    for (const w of X.STAIRS) if (w.st.n === k.st && k.s > w.s0 - CK.WELL && k.s < w.s1 + CK.WELL && k.off > Math.min(w.o0, w.o1) - 0.5 && k.off < Math.max(w.o0, w.o1) + 0.5) badC = badC || [at, w.kind + 'の上'];
+    for (const g of X.SIGNS) if (g.k < 3 * X.STA.length && g.k % 3 !== 2 && X.STA[Math.floor(g.k / 3)].n === k.st && Math.abs(g.off - k.off) < 1.5 && Math.abs(g.s - k.s) < CK.SIGN) badC = badC || [at, '駅名標に近い'];
+    for (const e of X.STRUCT) if (e.tag === 'ホームの柱' && e.y1 > k.yb && k.s + 0.06 > e.s0 - CK.COL && k.s - 0.06 < e.s1 + CK.COL && k.off + k.r > e.o0 - CK.COL && k.off - k.r < e.o1 + CK.COL) badC = badC || [at, '柱に当たる'];
+    const a = X.frame(k.s - 1, k.off), b = X.frame(k.s + 1, k.off), L = Math.hypot(b.x - a.x, b.z - a.z), t = [(b.x - a.x) / L, (b.z - a.z) / L];
+    if (k.faces.length !== 2 || k.faces.some((F) => Math.abs(F.N[0] * t[0] + F.N[2] * t[1]) < CK.ALIGN) || k.faces[0].N[0] * k.faces[1].N[0] + k.faces[0].N[2] * k.faces[1].N[2] > -0.99) badC = badC || [at, '文字盤の向き'];
+  }
+  ok('ホームの時計(数・置き場所)', badC === null && C.length >= X.PLATS.length, '1ホーム1か所以上・ホームの上・下端+' + CK.HEAD + 'm・階段/EV/駅名標/柱を避ける・線路の向き',
+    badC ? badC.join(' ') : C.length + 'か所・' + nPl + '/' + X.PLATS.length + 'ホーム');
+
+  // 針:昼(12:00)から 75.5 秒進めて、近くの時計の両面の針の角度を検証側の時刻と比べる
+  let badH = (X.CLOCK && X.clockDraw && C.length) ? null : ['針の仕組みなし'], nH = 0;
+  if (!badH) {
+    X.pidsSetTime('noon');
+    for (let i = 0; i < CK.NSTEP; i++) X.stepWorld(CK.STEP);
+    const T = CK.BASE + CK.NSTEP * CK.STEP, sec = T % 43200;
+    const want = [sec / 43200 * 360, (sec % 3600) / 3600 * 360, Math.floor(sec % 60) / 60 * 360];
+    const k = C[Math.floor(C.length / 2)], F0 = k.faces[0];
+    X.camera.position.set(F0.c[0] + F0.N[0] * 3, k.y - 0.8, F0.c[2] + F0.N[2] * 3);
+    X.clockDraw();
+    const im = X.CLOCK.im, near = C.filter((q) => Math.hypot(q.faces[0].c[0] - X.camera.position.x, q.y - X.camera.position.y, q.faces[0].c[2] - X.camera.position.z) < 120).length;
+    if (!im || im.count < 6 || im.count % 6 !== 0 || im.count < 6 * near) badH = ['書いた針 ' + (im ? im.count : 0) + '本(近くの時計 ' + near + ')'];
+    for (let j = 0; im && !badH && j < im.count; j++) {
+      const m = im.mats[j]; if (!m || !m.e) { badH = ['針 ' + j + ' の行列なし']; break; }
+      const e = m.e, d = [e[1], e[5], e[9]], dl = Math.hypot(d[0], d[1], d[2]), Nn = [e[2], e[6], e[10]];
+      const R = [Nn[2], 0, -Nn[0]], th = (Math.atan2((d[0] * R[0] + d[2] * R[2]) / dl, d[1] / dl) * 180 / Math.PI + 360) % 360;
+      const h = j % 3, diff = Math.abs(((th - want[h]) + 540) % 360 - 180);
+      // その針の文字盤(近い時計の面):中心から N の向きへ 2〜12mm・長さは文字盤の半径の内
+      const F = C.flatMap((q) => q.faces.map((f) => ({ f: f, r: q.r }))).find((o) => Math.hypot(o.f.c[0] - e[3], o.f.c[1] - e[7], o.f.c[2] - e[11]) < 0.05);
+      const off = F ? (e[3] - F.f.c[0]) * F.f.N[0] + (e[7] - F.f.c[1]) * F.f.N[1] + (e[11] - F.f.c[2]) * F.f.N[2] : -1;
+      if (diff > CK.TOL) badH = ['針 ' + j + '(' + ['時', '分', '秒'][h] + ')' + th.toFixed(2) + '°≠' + want[h].toFixed(2) + '°'];
+      else if (!F || off < 0.002 || off > 0.012 || dl > F.r * 0.95 || Nn[0] * F.f.N[0] + Nn[2] * F.f.N[2] < 0.999) badH = ['針 ' + j + ' が文字盤の前にない'];
+      nH++;
+    }
+    if (!badH) { X.camera.position.set(k.faces[0].c[0], k.y + 1500, k.faces[0].c[2]); X.clockDraw(); if (im.count !== 0) badH = ['遠くでも ' + im.count + '本']; }
+  }
+  ok('時計の針が時刻どおり', badH === null, '12:01:15(昼+75.5秒)・両面・文字盤の前・遠くは描かない', badH ? badH.join(' ') : nH + '本');
 }
 console.log('=== 駅の構造の検証 ===');
 console.log('');

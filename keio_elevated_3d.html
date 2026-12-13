@@ -1329,10 +1329,13 @@ function MG(){
       P=P.slice().reverse(); if(UV)UV=UV.slice().reverse(); nx=-nx;ny=-ny;nz=-nz;
     }
     const q=buf(mat), v0=q.nv;
+    // UV のある面と無い面を同じ材質に積んでも属性の数がそろうよう、無い面は 0 で埋める(2026-12。以前は掃引の蓋に UV が無く、
+    // 駅の模様の材質で UV が頂点より短かった:WebGL1 では描けず、WebGL2 では範囲外を読んでいた)
+    if(UV&&q.u.length<2*v0) for(let k=q.u.length;k<2*v0;k++) q.u.push(0);
     for(let k=0;k<P.length;k++){
       const p=P[k];
       q.p.push(p[0],p[1],p[2]); q.n.push(nx,ny,nz); q.c.push(cr,cg,cb);
-      if(UV) q.u.push(UV[k][0],UV[k][1]);
+      if(UV) q.u.push(UV[k][0],UV[k][1]); else if(q.u.length) q.u.push(0,0);
       if(p[0]<bx.x0)bx.x0=p[0]; if(p[0]>bx.x1)bx.x1=p[0];
       if(p[1]<bx.y0)bx.y0=p[1]; if(p[1]>bx.y1)bx.y1=p[1];
       if(p[2]<bx.z0)bx.z0=p[2]; if(p[2]>bx.z1)bx.z1=p[2];
@@ -1558,6 +1561,7 @@ function lodStruct(){
   if(typeof flowDraw==='function') flowDraw();    // 乗り降りの人(近い人だけ)
   if(typeof sigDraw==='function') sigDraw();      // 信号の灯(近いものだけ・色は世界時間から。10c章)
   if(typeof plazaDraw==='function') plazaDraw();  // 千歳烏山駅前広場の往復する人(10e章)
+  if(typeof clockDraw==='function') clockDraw();  // ホームの時計の針(近いものだけ)
   if(ORTHO_MGR) ORTHO_MGR.update();               // 航空写真の窓とタイル(3章・14章の前)
 }
 
@@ -3835,6 +3839,10 @@ const PLAT_NOSTOP={'仙川':[[0,1]]};
 const noStopEdge=(st,pi,sg)=>(PLAT_NOSTOP[st.n]||[]).some(q=>q[0]===pi&&q[1]===sg);
 const ROMA=['Sasazuka','Daitabashi','Meidaimae','Shimo-takaido','Sakurajosui',
             'Kami-kitazawa','Hachimanyama','Roka-koen','Chitose-karasuyama','Sengawa'];
+// 駅ナンバリング(2026-12 利用者指示。tokyo-platform〔MIT〕の駅名標の駅番号を参考に。京王線の記号 KO と番号=笹塚 KO04〜仙川 KO13)。
+// 駅名標の左に描く(記号の意匠=角丸の四角と枠の色は推定)
+const STA_NUM=['KO04','KO05','KO06','KO07','KO08','KO09','KO10','KO11','KO12','KO13'];
+const SIGN_NUMS=[];                  // 駅名標に描いた番号の登録簿(検証用):{i:駅,v:種類,code}
 
 /* ---- サインの画像(駅名標・駅舎の看板)。全駅を1枚のキャンバスにまとめる ----------
    1枚にすれば材質も1つで済み、全駅の看板を駅ごと1回の描画で描ける。
@@ -3850,13 +3858,24 @@ SIGN_CV.width=SIGN_CW*SIGN_COLS; SIGN_CV.height=SIGN_CH*SIGN_ROWS;
   const fit=(t,px,wmax,wt)=>{let f=px;c.font=wt+' '+f+'px '+F;
     while(f>10&&c.measureText(t).width>wmax){f-=2;c.font=wt+' '+f+'px '+F;}};
   const cell=k=>[(k%SIGN_COLS)*SIGN_CW,Math.floor(k/SIGN_COLS)*SIGN_CH];
+  const rr=(x0,y0,w,h,r)=>{c.beginPath();c.moveTo(x0+r,y0);c.arcTo(x0+w,y0,x0+w,y0+h,r);c.arcTo(x0+w,y0+h,x0,y0+h,r);
+    c.arcTo(x0,y0+h,x0,y0,r);c.arcTo(x0,y0,x0+w,y0,r);c.closePath();};
+  // 駅ナンバリングの記号:京王線の色の枠の角丸の四角に、上に路線の記号・下に番号
+  const numBadge=(bx,by,bs,code)=>{
+    c.fillStyle='#e4007f';rr(bx,by,bs,bs,13);c.fill();
+    c.fillStyle='#ffffff';rr(bx+6,by+6,bs-12,bs-12,8);c.fill();
+    c.fillStyle='#1c2733';c.textAlign='center';c.textBaseline='alphabetic';
+    fit(code.slice(0,2),19,bs-22,'800');c.fillText(code.slice(0,2),bx+bs/2,by+28);
+    fit(code.slice(2),34,bs-18,'800');c.fillText(code.slice(2),bx+bs/2,by+bs-11);
+  };
   STA.forEach(function(st,i){
-    for(const v of[0,1]){                       // 駅名標:白地に駅名・ローマ字、下の帯に前後の駅
+    for(const v of[0,1]){                       // 駅名標:白地に駅ナンバリング・駅名・ローマ字、下の帯に前後の駅
       const q=cell(3*i+v), x=q[0], y=q[1];
       c.fillStyle='#fbfbf8';c.fillRect(x,y,SIGN_CW,SIGN_CH);
+      numBadge(x+20,y+12,72,STA_NUM[i]); SIGN_NUMS.push({i:i,v:v,code:STA_NUM[i]});
       c.fillStyle='#1c2733';c.textAlign='center';c.textBaseline='alphabetic';
-      fit(st.n,60,330,'700');c.fillText(st.n,x+256,y+62);
-      c.fillStyle='#55606c';fit(ROMA[i],22,330,'600');c.fillText(ROMA[i],x+256,y+88);
+      fit(st.n,60,300,'700');c.fillText(st.n,x+284,y+62);
+      c.fillStyle='#55606c';fit(ROMA[i],22,300,'600');c.fillText(ROMA[i],x+284,y+88);
       c.fillStyle='#e4007f';c.fillRect(x,y+94,SIGN_CW,4);
       c.fillStyle='#1b2a66';c.fillRect(x,y+98,SIGN_CW,30);
       const east=STA[i-1]?STA[i-1].n:'', west=STA[i+1]?STA[i+1].n:'';
@@ -4006,6 +4025,12 @@ function pidsTrack(t,arrow){
    笹塚の上りは3番線=新宿行き・4番線=本八幡行き(京王新線・都営新宿線) */
 const DEP_NOW={morning:7*60+30, noon:12*60, evening:17*60+30, night:21*60};
 let depNow=DEP_NOW.noon;
+/* ホームの時計(2026-12 利用者指示)。時刻 CLOCK.t[秒]は発車標の時刻 depNow から始まり、世界時間で進む(stepWorld)。
+   登録簿 CLOCKS:{st,s,off,y=文字盤の中心,r,yb=下端,faces:[{c=文字盤の中心,N=向き,R=見る人の右}]} */
+const CLOCKS=[], CLOCK={t:DEP_NOW.noon*60, im:null};
+const CLK={R:0.22, D:0.10, Y:2.52, NEAR:130};      // 文字盤の半径・本体の厚さ・中心の高さ(ホーム面から)・針を描く距離
+// 針:[長さ, 幅, 色, 文字盤からの浮き](時・分・秒)。尾は長さの 22%
+const CLK_HAND=[[0.118,0.020,0x24282d,0.004],[0.180,0.013,0x24282d,0.006],[0.192,0.005,0xd8312a,0.008]];
 const DEP_COL={'特急':'#ff4038','急行':'#2fd36a','区急':'#b6e33a','各停':'#f4f4f4'};
 const DEP_STOP={'特急':['笹塚','明大前','千歳烏山'], '急行':['笹塚','明大前','桜上水','千歳烏山'],
                 '区急':['笹塚','明大前','桜上水','千歳烏山','仙川']};
@@ -4056,7 +4081,64 @@ function pidsDep(i,t){
 /* 時刻を替えたら発車標を書き直す(画面のメニュー・撮影モードの CINE.setTime から呼ぶ) */
 function pidsSetTime(k){
   depNow=DEP_NOW[k]!==undefined?DEP_NOW[k]:DEP_NOW.noon;
+  CLOCK.t=depNow*60;                                // ホームの時計も同じ時刻から
   for(const q of PIDS.deps) pidsPaint(q.r,function(c,x,y,W,H){drawDep(c,x,y,W,H,q.d);});
+}
+/* ---- ホームの時計(2026-12 利用者指示。tokyo-platform〔MIT〕の吊り下げの時計を参考に、形は自前・意匠は推定)----
+   柱と柱の間(駅名標・階段・EV・案内・発車標から離す)に、両面の丸い時計を吊りレール/上屋から2本の棒で吊る。文字盤は線路の向き
+   (ホームを歩く人の正面)。本体と文字盤は駅の近くの細部(S.md。文字盤は案内の画像 PIDS_CV の1こまの左 128 画素=光る面)、
+   針は全部の時計で1つのインスタンス(clockDraw) */
+function drawClockDial(c,x,y){
+  const cx=x+64, cy=y+64;
+  c.fillStyle='#3b4148'; c.fillRect(x,y,128,128);
+  c.fillStyle='#f7f7f2'; c.beginPath(); c.arc(cx,cy,63,0,Math.PI*2); c.fill();
+  c.strokeStyle='#202428'; c.lineCap='butt';
+  for(let m=0;m<60;m++){ const a=m/60*Math.PI*2, h=(m%5===0), r0=h?49:56;
+    c.lineWidth=h?4.4:1.6; c.beginPath(); c.moveTo(cx+Math.sin(a)*r0,cy-Math.cos(a)*r0); c.lineTo(cx+Math.sin(a)*60,cy-Math.cos(a)*60); c.stroke(); }
+  c.fillStyle='#202428'; c.textAlign='center'; c.textBaseline='middle'; c.font='700 15px '+PIDS_F;
+  for(const q of[[12,0],[3,90],[6,180],[9,270]]){ const a=q[1]*Math.PI/180; c.fillText(String(q[0]),cx+Math.sin(a)*39,cy-Math.cos(a)*39+1); }
+}
+function clockAt(S,st,ss,oc,y,ry0){
+  const md=S.md, yt=y+STD.PLAT, cy=yt+CLK.Y, A=md.axes(ss,oc), t=A.t, c=[A.f.x,cy,A.f.z], hd=CLK.D/2;
+  md.col(0x3b4148).tube(SV,[c[0]-t[0]*hd,cy,c[2]-t[2]*hd],[c[0]+t[0]*hd,cy,c[2]+t[2]*hd],CLK.R+0.018,16);   // 本体の枠
+  const top=cy+CLK.R+0.012;
+  for(const k of[-1,1]) md.col(0x8a9198).tube(SV,[c[0]+A.n[0]*k*0.11,top,c[2]+A.n[2]*k*0.11],[c[0]+A.n[0]*k*0.11,ry0,c[2]+A.n[2]*k*0.11],0.012,4);
+  const r=pidsCell('clock',1,drawClockDial), u0=(r.k%PIDS_COLS)/PIDS_COLS, vT=1-Math.floor(r.k/PIDS_COLS)/PIDS_ROWS;
+  const faces=[];
+  for(const f of[-1,1]){                                          // 両面
+    const N=[t[0]*f,0,t[2]*f], R=[N[2],0,-N[0]];                  // 見る人の右=上×N
+    const fc=[c[0]+N[0]*(hd+0.002),cy,c[2]+N[2]*(hd+0.002)], P=[], UV=[];
+    for(let j=0;j<16;j++){ const a=j/16*Math.PI*2, ca=Math.cos(a), sa=Math.sin(a);
+      P.push([fc[0]+R[0]*CLK.R*ca,cy+CLK.R*sa,fc[2]+R[2]*CLK.R*ca]);
+      UV.push([u0+(64+62*ca)/(PIDS_CW*PIDS_COLS),vT-(64-62*sa)/(PIDS_CH*PIDS_ROWS)]); }
+    md.face(MAT.pids,P,N,UV);
+    faces.push({c:fc,N:N,R:R});
+  }
+  CLOCKS.push({st:st.n,s:ss,off:oc,y:cy,r:CLK.R,yb:cy-CLK.R-0.018,faces:faces});
+}
+/* 針を書く(lodStruct から毎コマ。近くの時計だけ)。12時が文字盤の上・時計回り=見る人の右へ。秒針は1秒ごとに進む */
+const _ckM=new THREE.Matrix4(), _ckC=new THREE.Color();
+function clockAngles(T){ const s=((T%43200)+43200)%43200; return [s/43200*Math.PI*2,(s%3600)/3600*Math.PI*2,Math.floor(s%60)/60*Math.PI*2]; }
+function clockDraw(){
+  if(!CLOCKS.length) return;
+  if(!CLOCK.im) CLOCK.im=quietRand(function(){
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute([-0.5,-0.22,0, 0.5,-0.22,0, 0.32,1,0, -0.32,1,0],3));
+    g.setAttribute('normal',new THREE.Float32BufferAttribute([0,0,1,0,0,1,0,0,1,0,0,1],3)); g.setIndex([0,1,2,0,2,3]);
+    const n=CLOCKS.length*6, im=new THREE.InstancedMesh(g,mkMat('MeshBasicMaterial',{color:0xffffff}),n);
+    for(let i=0;i<n;i++) im.setColorAt(i,setSrgb(_ckC,CLK_HAND[i%3][2]));      // 色の枠は count を詰める前に(0 にしてから作ると全部黒)
+    im.frustumCulled=false; im.name='時計の針'; im.count=0; scene.add(im); return im; });
+  const im=CLOCK.im, cp=camera.position, ang=clockAngles(CLOCK.t), lim=CLK.NEAR*LOD_STRUCT; let n=0;
+  for(const K of CLOCKS){
+    const f0=K.faces[0].c; if(Math.hypot(f0[0]-cp.x,K.y-cp.y,f0[2]-cp.z)>lim) continue;
+    for(const F of K.faces) for(let h=0;h<3;h++){
+      const H=CLK_HAND[h], ca=Math.cos(ang[h]), sa=Math.sin(ang[h]), N=F.N, R=F.R;
+      const d=[R[0]*sa,ca,R[2]*sa], w=[R[0]*ca,-sa,R[2]*ca];      // 針の向き・幅の向き(=d×N)
+      _ckM.set(w[0]*H[1],d[0]*H[0],N[0],F.c[0]+N[0]*H[3], w[1]*H[1],d[1]*H[0],N[1],F.c[1], w[2]*H[1],d[2]*H[0],N[2],F.c[2]+N[2]*H[3], 0,0,0,1);
+      im.setMatrixAt(n++,_ckM);
+    }
+  }
+  im.count=n; im.visible=n>0; im.instanceMatrix.needsUpdate=true;
 }
 /* 自動販売機の前面(縦長)。商品見本の窓(光る)・値札(赤=あたたか〜い/青=つめた〜い)・ボタン・
    金額の表示・投入口・取出口。k=0 赤/1 青/2 白の機体 */
@@ -4268,16 +4350,23 @@ function platBody(S,x0,x1,pc,hw,y,wells,sh){
       const l0=sp[0], r0=sp[1], eL=(l0===pc-hw), eR=(r0===pc+hw);
       // 縁は面する線路に沿う(待避線がホームの端で曲がる駅。井戸の脇は中ほどなので曲がらない)
       const L=s=>l0+(eL?fL(s):0), R=s=>r0+(eR?fR(s):0);
-      // 床版。C[i]=点iから点i+1までの面の色。上面の縁0.5mは明るい縁石
+      // 床版。C[i]=点iから点i+1までの面の色。上面の縁0.5mは明るい縁石。
+      // 上面は床の目地と汚れ(floorPatch)の座標を持つ:u=1000+(s−ホームの始まり)・v=近い縁(ホームの両縁)からの距離。
+      // v が面の中で正しく補間されるよう、ホームの中ほど(両縁の真ん中)にも点を置く(井戸の脇で中ほどを含まない片は置かない)
+      const Lf=s=>pc-hw+fL(s), Rf=s=>pc+hw+fR(s), cM=s=>(Lf(s)+Rf(s))/2;
+      const hasC=L(m)<cM(m)-0.6&&cM(m)+0.6<R(m);
       const C=[0x8a8d92,eR?0xdcd9cf:0x9a9da2];
       if(eR) C.push(0xd8d5ca,0xbdbcb5); else C.push(0xbdbcb5);
+      if(hasC) C.push(0xbdbcb5);
       if(eL) C.push(0xd8d5ca);
       C.push(eL?0xdcd9cf:0x9a9da2);
       const prof=s=>{const l=L(s), r=R(s), P=[[l,yl],[r,yl]];
         if(eR) P.push([r,yt],[r-0.5,yt]); else P.push([r,yt]);
+        if(hasC) P.push([clamp(cM(s),l+0.55,r-0.55),yt]);
         if(eL) P.push([l+0.5,yt]);
         P.push([l,yt]); return P;};
-      mg.loft(SV,a,b,prof,{closed:true,caps:true,cols:C,tag:'ホーム',step:1,tol:0.005});
+      const fuv=(s,q)=>q[1]>yt-1e-6?[1000+(s-x0),Math.max(0,Math.min(q[0]-Lf(s),Rf(s)-q[0]))]:[0,0];
+      mg.loft(SV,a,b,prof,{closed:true,caps:true,cols:C,uv:fuv,tag:'ホーム',step:1,tol:0.005});
       // 床版の下の躯体。線路側は引っ込める(張出しの下に影ができる)
       const iL=(eL&&tL)?STD.RECESS:0, iR=(eR&&tR)?STD.RECESS:0;
       const Q=s=>[[L(s)+iL,yb],[R(s)-iR,yb],[R(s)-iR,yl],[L(s)+iL,yl]];
@@ -4898,11 +4987,22 @@ for(const s of STA){
         S.md.col(0xfbfaf2).box(SV,r,o,yC-0.085,yC-0.07,1.4,0.17,{skip:'+y'});
       }
     }
-    for(const d of[-75,-45,0,45,75]){                // 駅名標(階段・EVの上を避ける)
+    // 駅名標(階段・EVの上を避ける)。中ほどの1枚は柱と柱の間(2026-12。以前は d=0 で、ホームの中ほどの柱が板を貫いていた)
+    const SIGN_D=[-75,-45,-STD.COLP/2,45,75];
+    for(const d of SIGN_D){
       const ss=pm+d; if(nearAny(ss,lifts,1.5)) continue;
       for(const f of[1,-1]) signQuad(S.mg,3*i+(f>0?0:1),ss,pcs(ss)+f*0.035,ry0-0.55,ry0-0.1,1.6,f);
       S.mg.col(0x3a4048).box(SV,ss,pcs(ss),ry0-0.57,ry0-0.08,1.66,0.06);
       S.md.col(0x5b6470).box(SV,ss,pcs(ss),ry0-0.08,ry0,0.04,0.04);
+    }
+    { // ホームの時計(2026-12 利用者指示):柱と柱の間で、駅名標・階段・EV(と入口の案内・発車標)から離れた所に 1面2か所(狭いホームは1か所)
+      let nC=0;
+      for(const d of[-57.75,57.75,-26.25,26.25,-89.25,89.25,-15.75,15.75]){
+        if(nC>=(narrow?1:2)) break;
+        const ss=pm+d; if(ss<x0+6||ss>x1-6||nearAny(ss,lifts,6)) continue;
+        if(SIGN_D.some(q=>Math.abs(pm+q-ss)<5)) continue;
+        clockAt(S,s,ss,pcs(ss),y,ry0); nC++;
+      }
     }
     // ベンチ・自動販売機(近くだけ)
     for(let k=-9;k<=8;k+=2){
@@ -6750,6 +6850,45 @@ function concretePatch(mat){
   mat.customProgramCacheKey=()=>'concrete|'+pk;                  // 前の手当ての鍵+自分の印
 }
 concretePatch(MAT.vdVC);
+/* ---- ホームの床の目地と汚れ(2026-12。tokyo-platform〔MIT〕の、床の目地を画素の幅で平均してちらつかせない考え方を参考に、式は自前)----
+   京王線のホームの上面(platBody が u=1000+(s−ホームの始まり)・v=近い縁からの距離 を持たせた上向きの面)だけを、描画を増やさずに
+   駅の結合ジオメトリの材質 MAT.stVC のシェーダで塗る。印は「u>500 かつ上向き」(ほかの面の UV は 0)。
+   ・縁から 0.5m の縁石:線路方向 1.0m ごとの目地・細かいむら・縁の際の黒ずみ
+   ・その内:0.60×0.30m の床タイル(推定。線路方向に長く、列ごとに半分ずらす)。目地 6mm は画素の幅で平均した割合(遠くで均される)、
+     目地の脇の面取り、1枚ずつの色むら(遠くでは消す)、大きなむら(CN_TEX)、乗客の立つ帯(縁から 0.6〜1.6m)の黒ずみ
+   掛ける量は平均 1.0 前後なので遠くは元の色。夜の発光(面の色を掛けた灯り)にも同じ量を掛ける */
+function floorPatch(mat){
+  if(!mat||mat.userData.floor) return;
+  const prev=mat.onBeforeCompile; mat.userData.floor=true;
+  mat.extensions=Object.assign({},mat.extensions||{},{derivatives:true});      // WebGL1 でも dFdx(拡張)を使う
+  mat.onBeforeCompile=function(sh,r){
+    if(prev&&prev!==THREE.Material.prototype.onBeforeCompile) prev.call(this,sh,r);
+    if(sh.uniforms) sh.uniforms.tFl={value:CN_TEX};
+    if(sh.vertexShader) sh.vertexShader='varying vec3 vFl;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n  vFl=vec3(uv.x-1000.0,uv.y,(uv.x>500.0&&objectNormal.y>0.9)?1.0:0.0);');
+    if(sh.fragmentShader) sh.fragmentShader='varying vec3 vFl; uniform sampler2D tFl;\n'+
+      'float flP(float x){ return mod((34.*x+1.)*x,289.); }\n'+
+      'float flH(vec2 i){ return flP(flP(mod(i.x,289.))+mod(i.y,289.))/289.; }\n'+
+      'float flG(float x,float w){ return floor(x)*w+min(fract(x),w); }\n'+                    // 周期1・幅 w の線の 0〜x の積分
+      'float flL(float x,float f,float w){ return (flG(x+.5*f,w)-flG(x-.5*f,w))/f; }\n'+        // 画素の幅 f で平均した線の割合
+      sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n#if __VERSION__>=300||defined(GL_OES_standard_derivatives)\n'+
+      '  if(vFl.z>0.5){ vec2 st=vFl.xy; float F;\n'+
+      '    float n1=texture2D(tFl,st/vec2(4.3,3.7)).r, n2=texture2D(tFl,st/vec2(17.9,13.1)+.31).r, n3=texture2D(tFl,st/vec2(.83,.71)+.57).r;\n'+
+      '    if(st.y<.5){ float fx=max(abs(dFdx(st.x)),abs(dFdy(st.x)))+1e-4;\n'+
+      '      F=(1.-.45*flL(st.x,fx,.008))*(.90+.2*n3)*(.93+.14*n1)*(1.-.18*(1.-smoothstep(0.,.18,st.y)));\n'+
+      '    } else { vec2 tq=vec2(st.x/.60,(st.y-.5)/.30), fw=max(abs(dFdx(tq)),abs(dFdy(tq)))+1e-4;\n'+
+      '      vec2 tp=vec2(tq.x+.5*mod(floor(tq.y),2.),tq.y);\n'+
+      '      float g=1.-(1.-flL(tp.x,fw.x,.010))*(1.-flL(tp.y,fw.y,.020));\n'+
+      '      float b=1.-(1.-flL(tp.x-.02,fw.x,.060))*(1.-flL(tp.y-.04,fw.y,.120));\n'+
+      '      float k=1.-smoothstep(.25,.8,max(fw.x,fw.y));\n'+
+      '      F=(1.+k*(.10*flH(floor(tp))-.05))*(1.-.07*max(b-g,0.))*(1.-.42*g)*(.92+.16*n2)*(.95+.10*n1);\n'+
+      '      F*=1.-.08*smoothstep(.55,.95,st.y)*(1.-smoothstep(1.3,2.1,st.y))*(.6+.8*n1); }\n'+
+      '    diffuseColor.rgb*=F; totalEmissiveRadiance*=F; }\n#endif');
+  };
+  const pk0=mat.customProgramCacheKey, pk=Object.prototype.hasOwnProperty.call(mat,'customProgramCacheKey')?pk0.call(mat):(prev?String(prev):'');
+  mat.customProgramCacheKey=()=>'floor|'+pk;                    // 前の手当ての鍵+自分の印
+}
+floorPatch(MAT.stVC);
 
 //@@PART 79
 /* ============ 9. 列車(京王8000系) ============ */
@@ -11756,6 +11895,7 @@ let last=performance.now();
    実時間のループと撮影モードの両方から呼ぶ。撮影では固定の dt を与えるので、
    何度流しても同じ絵が出る(動画の作り直しで結果が変わらない)。 */
 function stepWorld(dt){
+  CLOCK.t+=dt;            // ホームの時計
   stepRoadCars(dt);       // 自動車(線路を横切る道路・並ぶ幹線)
   stepPeds(dt);           // 歩道を歩く人
   plazaStep(dt);          // 千歳烏山駅前広場の往復する人(10e章)
@@ -11836,10 +11976,23 @@ function loop(now){
    ③ sRGB へ(r128 は中間の画像に描くときもトーンマップ(ACES)は掛け、出力の符号化だけが線形になる。画面へ直接描くときと同じ式 LinearTosRGB。
       2026-11 に確かめた:ここで ACES を掛け直すと全体が 15〜24/255 明るくなる=二重に掛かる)
    ④ FXAA(縁のギザギザ。中間の画像は MSAA が効かないので)
+   ⑤ レンズの癖(2026-12 利用者指示。norio/tokyo-platform〔MIT〕の考え方を参考に。コードは写していない)。どれも POST.lens(0〜1)を掛ける:
+      色収差(画面の対角の端で r=1 とした r² に比例して、赤は外・青は内を CA·r² だけずらして読む。緑はそのまま)・周辺減光(cos⁴ の法則を
+      VIG だけ混ぜる。画角はカメラの縦の画角と縦横比から)・粒状(sRGB で ±grain/255 の三角分布、暗い所ほど強い。種は世界時間
+      CINE.fxTime() なので撮り直しても並列に撮っても同じ)。⑫の「後処理の色の経路」は lens=0 で比べる。
+      樽形の歪みは試して外した(画面全体を補間し直すので、緑=明るさの細部まで半画素ぼける。高架や建物の細部を見るビューアには損)
+   ⑥ 太陽のまぶしさ:太陽の方向(SUN_N)を画面へ写し、奥行きの画像の 32点(半径 svR=画面の高さの 1.2%)のうち空(奥行き 1。空ドームは
+      奥行きを書かない)の割合を 1×1 の画像へ書く(POST.sv=見えている割合と画面の中の割合)。合わせる所で芯・暈け・6本の光芒・輪・中心を挟んだ
+      ゴースト4つを足す。昼と朝夕(夜は月)・晴れ(曇り以上は雲の中)・太陽が地平の上・画面の近くのときだけ1回の描画を足す
+   ⑦ 肩:にじみ・まぶしさを足して 1 を超えた色は色相を保って白へ寄せる(以前は成分ごとに切っていたので、夕日の暈けが黄色く濁った)
    画面のループと撮影(CINE.render)が postRender() を呼ぶ。照合の描画(⑩⑮・⑯の位置合わせ・⑰ の renderer.render)には掛からない
    (⑯の「繋がらないとき ON と OFF が同じ」は CINE.render=後処理を通した絵どうしで比べる)。
-   描画の数(renderer.info)は場面(従来どおり影マップは数えない)と後処理の 9回の合計にする(⑫)。スマホ・WebGL1 は使わない(POST.on=false で従来の1回の描画) */
-const POST={on:!IS_MOBILE, ao:0.7, R:1.0, th:0.82, bloomN:0.85, bloomD:0.12, rt:null, w:0, h:0};
+   描画の数(renderer.info)は場面(従来どおり影マップは数えない)と後処理の 9回(太陽が写るときは 10回)の合計にする(⑫)。
+   スマホ・WebGL1 は使わない(POST.on=false で従来の1回の描画) */
+const POST={on:!IS_MOBILE, ao:0.7, R:1.0, th:0.82, bloomN:0.85, bloomD:0.12,
+  lens:1, CA:0.0012, VIG:0.25, grain:2.5, glare:1.0, svR:0.012,   // ⑤⑥(2026-12)
+  rt:null, w:0, h:0, sunAt:null};
+const _sunV=new THREE.Vector4();
 (function(){
   if(!POST.on) return;
   const gl=renderer.getContext&&renderer.getContext();
@@ -11879,13 +12032,46 @@ const POST={on:!IS_MOBILE, ao:0.7, R:1.0, th:0.82, bloomN:0.85, bloomD:0.12, rt:
     void main(){ vec3 s=texture2D(tC,vUv).rgb*0.227; s+=(texture2D(tC,vUv+uDir*1.385).rgb+texture2D(tC,vUv-uDir*1.385).rgb)*0.316;
       s+=(texture2D(tC,vUv+uDir*3.231).rgb+texture2D(tC,vUv-uDir*3.231).rgb)*0.070; gl_FragColor=vec4(s,1.); }`,
     {tC:{value:null},uDir:{value:new THREE.Vector2()}});
-  POST.mCO=mat(`uniform sampler2D tC, tA, tB1, tB2; uniform float uB; varying vec2 vUv;
+  quietRand(()=>{          // 2026-12 に足した材質は乱数の並びを変えない(uuid)
+  /* ⑥ 太陽が見えている割合:奥行きの画像の 32点(太陽の写る所の周り、半径 uR=画面の高さの割合)のうち空(奥行き 1)の割合。画面の外の点は数えない。
+     緑=画面の中の点の割合(画面の縁で薄める) */
+  POST.mSV=mat(`uniform sampler2D tD; uniform vec2 uS; uniform float uR, uAsp; varying vec2 vUv;
+    void main(){ float v=0., n=0.;
+      for(int i=0;i<32;i++){ float fi=float(i), a=fi*2.39996; vec2 p=uS+vec2(cos(a)/uAsp,sin(a))*sqrt((fi+0.5)/32.)*uR;
+        if(p.x<0.||p.x>1.||p.y<0.||p.y>1.) continue;
+        n+=1.; v+=step(0.99999,texture2D(tD,p).x); }
+      gl_FragColor=vec4(n>0.?v/n:0.,n/32.,0.,1.); }`,
+    {tD:{value:null},uS:{value:new THREE.Vector2()},uR:{value:POST.svR},uAsp:{value:1}});
+  /* ③⑤⑥⑦ 合わせる所。uL=(0・色収差 CA・周辺減光 VIG・対角の半画角の tan)、uSun=(太陽の写る位置 xy・強さ・0) */
+  POST.mCO=mat(`uniform sampler2D tC, tA, tB1, tB2, tV; uniform float uB, uAsp; uniform vec4 uL, uSun; uniform vec3 uSunC; varying vec2 vUv;
     vec3 toS(vec3 c){ return mix(c*12.92, 1.055*pow(c,vec3(0.41666))-0.055, step(0.0031308,c)); }
-    void main(){ vec3 c=texture2D(tC,vUv).rgb*texture2D(tA,vUv).x + (texture2D(tB1,vUv).rgb+texture2D(tB2,vUv).rgb)*uB;
-      gl_FragColor=vec4(toS(clamp(c,0.,1.)),1.); }`,
-    {tC:{value:null},tA:{value:null},tB1:{value:null},tB2:{value:null},uB:{value:0}});
-  POST.mFX=mat(`uniform sampler2D tC; uniform vec2 uTx; varying vec2 vUv;
+    float gd(vec2 p,float r){ float d=length(p); return smoothstep(r,r*0.72,d)*(0.5+0.5*d/r); }      // ゴースト(縁の明るい円盤)
+    vec3 glare(vec2 uv){
+      vec2 A=vec2(uAsp,1.), p=(uv-uSun.xy)*A; float d=length(p);
+      float core=exp(-d*d*2600.)*1.6+exp(-d*14.)*0.16+exp(-d*4.)*0.05;                            // 芯と暈け
+      float st=0.; for(int k=0;k<3;k++){ float th=0.42+float(k)*1.0472;                            // 光芒(6本。絞りの羽根の回折)
+        st+=exp(-abs(dot(p,vec2(-sin(th),cos(th))))*1400./(1.+d*10.))*exp(-d*9.); }
+      float rg=exp(-pow((d-0.34)/0.022,2.));                                                      // 輪(内が赤・外が青)
+      vec3 ring=vec3(smoothstep(0.38,0.32,d),1.6*smoothstep(0.31,0.35,d)*smoothstep(0.38,0.34,d),smoothstep(0.30,0.36,d))*rg*0.022;
+      vec2 c=vec2(0.5)-uSun.xy;                                                                   // ゴースト:太陽と画面の中心を結ぶ線の上
+      vec3 gh=vec3(0.30,0.60,0.40)*gd((uv-uSun.xy-c*0.62)*A,0.030)+vec3(0.60,0.42,0.25)*gd((uv-uSun.xy-c*1.30)*A,0.065)
+             +vec3(0.28,0.40,0.70)*gd((uv-uSun.xy-c*1.62)*A,0.020)+vec3(0.50,0.32,0.55)*gd((uv-uSun.xy-c*2.15)*A,0.120);
+      return uSunC*(core+st*0.28)+(ring+gh*0.07)*mix(vec3(1.),uSunC,0.5); }
+    void main(){
+      vec2 c=vUv-0.5, q=c*vec2(uAsp,1.); float r2=dot(q,q)/(0.25*(uAsp*uAsp+1.));                // 対角の端で r²=1
+      vec3 col=texture2D(tC,vUv).rgb;
+      if(uL.y>0.){ col.r=texture2D(tC,0.5+c*(1.+uL.y*r2)).r; col.b=texture2D(tC,0.5+c*(1.-uL.y*r2)).b; }   // 色収差
+      vec3 c3=col*texture2D(tA,vUv).x + (texture2D(tB1,vUv).rgb+texture2D(tB2,vUv).rgb)*uB;
+      if(uSun.z>0.){ vec2 sv=texture2D(tV,vec2(0.5)).xy; float g=uSun.z*sv.x*sv.y; if(g>0.) c3+=glare(vUv)*g; }
+      float t2=1.+r2*uL.w*uL.w; c3*=mix(1.,1./(t2*t2),uL.z);                                     // 周辺減光(cos⁴)
+      float m=max(c3.r,max(c3.g,c3.b)); if(m>1.) c3=mix(c3/m,vec3(1.),smoothstep(1.,2.5,m));        // 肩
+      gl_FragColor=vec4(toS(clamp(c3,0.,1.)),1.); }`,
+    {tC:{value:null},tA:{value:null},tB1:{value:null},tB2:{value:null},tV:{value:null},uB:{value:0},uAsp:{value:1},
+     uL:{value:new THREE.Vector4()},uSun:{value:new THREE.Vector4()},uSunC:{value:new THREE.Color(1,1,1)}});
+  });
+  POST.mFX=mat(`uniform sampler2D tC; uniform vec2 uTx, uG; varying vec2 vUv;
     float lu(vec3 c){ return dot(c,vec3(0.299,0.587,0.114)); }
+    float hh(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
     void main(){ vec3 rgbM=texture2D(tC,vUv).rgb; float lM=lu(rgbM);
       float lNW=lu(texture2D(tC,vUv+vec2(-1.,-1.)*uTx).rgb), lNE=lu(texture2D(tC,vUv+vec2(1.,-1.)*uTx).rgb),
             lSW=lu(texture2D(tC,vUv+vec2(-1.,1.)*uTx).rgb),  lSE=lu(texture2D(tC,vUv+vec2(1.,1.)*uTx).rgb);
@@ -11896,20 +12082,24 @@ const POST={on:!IS_MOBILE, ao:0.7, R:1.0, th:0.82, bloomN:0.85, bloomD:0.12, rt:
       vec3 A=0.5*(texture2D(tC,vUv+dir*(1./3.-0.5)).rgb+texture2D(tC,vUv+dir*(2./3.-0.5)).rgb);
       vec3 B=A*0.5+0.25*(texture2D(tC,vUv-dir*0.5).rgb+texture2D(tC,vUv+dir*0.5).rgb);
       float lB=lu(B), dth=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-0.5;   // ディザ(8bit の空の帯状のむらを消す)
-      gl_FragColor=vec4(((lB<mn||lB>mx)?A:B)+dth/255.,1.); }`,
-    {tC:{value:null},uTx:{value:new THREE.Vector2()}});
+      vec3 o=(lB<mn||lB>mx)?A:B;
+      // ⑤ 粒状(三角分布 ±uG.x/255。暗い所ほど強い。uG.y=世界時間から作った種)
+      float gr=uG.x>0.?(hh(gl_FragCoord.xy+uG.y*vec2(37.1,17.3))+hh(gl_FragCoord.xy+uG.y*vec2(11.7,59.9)+71.3)-1.)*uG.x*(1.25-0.75*lu(o)):0.;
+      gl_FragColor=vec4(o+(dth+gr)/255.,1.); }`,
+    {tC:{value:null},uTx:{value:new THREE.Vector2()},uG:{value:new THREE.Vector2()}});
   POST.quad=quad; POST.qs=qs; POST.qc=qc;
 })();
 function postSize(){
   const v=renderer.getDrawingBufferSize(new THREE.Vector2()), w=Math.max(2,v.x|0), h=Math.max(2,v.y|0);
   if(POST.rt&&POST.w===w&&POST.h===h) return;
-  for(const k of ['rt','tAO','tAOB','bA','bB','bC','bD','cmp']) if(POST[k]){ POST[k].dispose(); POST[k]=null; }
+  for(const k of ['rt','tAO','tAOB','bA','bB','bC','bD','cmp','sv']) if(POST[k]){ POST[k].dispose(); POST[k]=null; }
   const T=(x,y,o)=>new THREE.WebGLRenderTarget(x,y,Object.assign({minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:false,stencilBuffer:false},o||{}));
   POST.rt=T(w,h,{type:THREE.HalfFloatType,depthBuffer:true}); POST.rt.depthTexture=new THREE.DepthTexture(w,h); POST.rt.depthTexture.type=THREE.UnsignedIntType;
   POST.tAO=T(w>>1,h>>1,{type:THREE.HalfFloatType}); POST.tAOB=T(w>>1,h>>1);   // tAO の緑は奥行き(半精度)
   POST.bA=T(w>>2,h>>2,{type:THREE.HalfFloatType}); POST.bB=T(w>>2,h>>2,{type:THREE.HalfFloatType});
   POST.bC=T(w>>3,h>>3,{type:THREE.HalfFloatType}); POST.bD=T(w>>3,h>>3,{type:THREE.HalfFloatType});
   POST.cmp=T(w,h); POST.w=w; POST.h=h;
+  POST.sv=quietRand(()=>T(1,1,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter}));   // ⑥ 太陽が見えている割合(2026-12)
 }
 function postRender(){
   if(!POST.on||!POST.quad){ renderer.render(scene,camera); return; }
@@ -11930,8 +12120,27 @@ function postRender(){
   B.tC.value=POST.bB.texture; B.uDir.value.set(0,1/(POST.h>>2)); pass(POST.mBL,POST.bA);
   B.tC.value=POST.bA.texture; B.uDir.value.set(2/(POST.w>>3),0); pass(POST.mBL,POST.bC);
   B.tC.value=POST.bC.texture; B.uDir.value.set(0,2/(POST.h>>3)); pass(POST.mBL,POST.bD);
-  // ③ 合わせて sRGB へ → ④ FXAA で画面へ
-  const C=POST.mCO.uniforms; C.tC.value=POST.rt.texture; C.tA.value=POST.tAOB.texture; C.tB1.value=POST.bA.texture; C.tB2.value=POST.bD.texture; C.uB.value=bk; pass(POST.mCO,POST.cmp);
+  // ⑤ レンズの癖・⑥ 太陽(写る所の近くで、まぶしさがあるときだけ見え方を1回描く)
+  const C=POST.mCO.uniforms, lz=Math.max(0,Math.min(1,POST.lens)), asp=POST.w/POST.h;
+  C.uAsp.value=asp; C.uL.value.set(0,POST.CA*lz,POST.VIG*lz,Math.tan(camera.fov*Math.PI/360)*Math.sqrt(camera.aspect*camera.aspect+1));
+  C.tV.value=POST.sv.texture; C.uSun.value.set(0,0,0,0); POST.sunAt=null;
+  const gk=(lz>0&&POST.glare>0&&typeof CINE!=='undefined'&&CINE.glare)?CINE.glare()*POST.glare*lz:0;
+  if(gk>0&&SUN_N){
+    _sunV.set(SUN_N.x,SUN_N.y,SUN_N.z,0).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+    if(_sunV.w>1e-4){
+      const x=_sunV.x/_sunV.w*0.5+0.5, y=_sunV.y/_sunV.w*0.5+0.5, m=POST.svR;
+      if(x>-m&&x<1+m&&y>-m&&y<1+m){
+        const S=POST.mSV.uniforms; S.tD.value=POST.rt.depthTexture; S.uS.value.set(x,y); S.uR.value=POST.svR; S.uAsp.value=asp; pass(POST.mSV,POST.sv);
+        const sc=sun.color, mx=Math.max(sc.r,sc.g,sc.b)||1;
+        C.uSun.value.set(x,y,gk,0); C.uSunC.value.setRGB(sc.r/mx,sc.g/mx,sc.b/mx);
+        POST.sunAt={u:x,v:y,g:gk};
+      }
+    }
+  }
+  // ③ 合わせて sRGB へ → ④ FXAA と粒状で画面へ
+  C.tC.value=POST.rt.texture; C.tA.value=POST.tAOB.texture; C.tB1.value=POST.bA.texture; C.tB2.value=POST.bD.texture; C.uB.value=bk; pass(POST.mCO,POST.cmp);
+  const ft=(typeof CINE!=='undefined'&&CINE.fxTime)?CINE.fxTime():0;
+  POST.mFX.uniforms.uG.value.set(POST.grain*lz,Math.floor(ft*24)%97);
   POST.mFX.uniforms.tC.value=POST.cmp.texture; POST.mFX.uniforms.uTx.value.set(1/POST.w,1/POST.h); pass(POST.mFX,null);
   info.autoReset=ar;
 }
@@ -12420,6 +12629,9 @@ const CINE=(function(){
     shotStation:shotStation, shotFront:shotFront, shotAerial:shotAerial, stage:stage, STAGE:STAGE,
     render:render, caption:caption, setFar:setFar, setShadow:setShadow,
     fx:FX, fxTime:()=>fxT,
+    /* 太陽のまぶしさの強さ(12b章の後処理が毎コマ読む。2026-12)。夜(月)・曇り以上(雲の中)・地平の下では 0 */
+    glare(){ const t=TIME[curTime]||TIME.noon; if(t.lights) return 0;
+      const k=Math.min(1,Math.max(0,((wxOf().si||1)-0.5)/0.5)); return k*Math.min(1,Math.max(0,SUN_N.y/0.04)); },
     /* 実時間のループから毎コマ呼ぶ(画面のメニューで時刻・季節を選んだとき用)。
        撮影の render() と同じく、空はカメラの真上へ移し、雪・花びらを今の時刻で置き直す */
     tick(dt){fxT+=dt; skyDome.position.set(camera.position.x,0,camera.position.z); FX.update(fxT);},
