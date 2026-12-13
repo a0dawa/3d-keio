@@ -82,6 +82,16 @@ Copyright (c) 2026 a0とnonkyuruの駅攻略
    Copyright © 2010-2021 three.js authors
    ライセンス:MIT License  https://github.com/mrdoob/three.js/blob/r128/LICENSE
 
+2b. tokyo-subway-simulator …… 作り方の一部を参考にした(2026-12 利用者指示「3Dモデリングの向上」。コードは写していない。
+   考え方を京王のエンジンの形で書き直した)
+   https://github.com/oneplus7profan-jpg/tokyo-subway-simulator
+   Copyright (c) 2026 oneplus7profan-jpg and contributors
+   ライセンス:MIT License(上のリポジトリの LICENSE)。参考にしたのはプログラム(MIT)の部分だけで、そのリポジトリの画像・音・
+         東京メトロのデータ・ODbL のデータ(ASSETS.md で別の扱い)は使っていない。
+   参考にした所:コンクリートの細かいむら(materials.ts)・接地の陰をならすときに奥行きの違う画素を混ぜない(post.ts)・
+         車両の下の影の板と夜の前照灯(world.ts)・距離標(way.ts)・ホームの床の案内と駅のサイン(station.ts・signs.ts)。
+         keio_elevated_3d.html の該当の箇所の注釈に「tokyo-subway-simulator〔MIT〕…を参考」と書いた。
+
 3. フォント …… 同梱していない。表示器・看板の文字は閲覧環境のゴシック体(IPAゴシック・Noto Sans JP・
    ヒラギノ角ゴ など、端末にあるもの)で描く。
    ※Blender 用モデル v4 の説明(reference/keio8000_v4/README.md)には Noto Sans CJK JP Bold の部分集合
@@ -158,6 +168,12 @@ Copyright (c) 2026 a0とnonkyuruの駅攻略
   reference/xtrains/measured_1000.md・measured_300.md):「1751 seinoukakuninshiunten.jpg」「Keio Series1000-1751.jpg」「TKK_Wakabayashi_Crossing.JPG」
   「Model_300-304_of_Tokyo_Kyuko_Kabushikigaisha.JPG」「Tokyu-EC300-3.jpg」「Jacobs_bogie_of_TKK_300.jpg」(各ファイルのページの作者・ライセンスに従う)
 - 架線柱の形(2026-11 その4):Wikimedia Commons の駅の写真(八幡山・明大前・松原・下高井戸 など。同梱しない)を見て形を決めた(寸法は推定)
+- ホームドアの意匠(2026-12):京王電鉄 ニュースリリース(2023年10月20日)
+  https://www.keio.co.jp/news/update/news_release/news_release2023/nr20231020_platform.pdf ・同(2024年10月2日)
+  https://www.keio.co.jp/news/update/news_release/news_release2024/pdf/nr20241002_door.pdf ・Impress Watch「京王、笹塚駅にホームドア設置」の写真
+  (銀の戸袋と継ぎ目・号車と扉の番号の白い板と青い線・赤紫の枠に大きなガラスの戸・床の青い案内の線と板。画像は同梱しない。寸法は推定)。
+  距離標の意匠(白地に黒の数字・1km ごとは太い帯)・ベンチ・消火器・のりかえの案内・照明器具の列は推定。コンクリートと点字ブロックの模様は
+  読み込み時に描く(画像は持たない)
 - 千歳烏山駅前広場南側地区:上の6b(区域・駅前広場・補助216号線・再開発ビルの位置と高さ)
 - 明大前駅前広場と補助第154号線:上の6c(広場と道路の位置・公表の幅員と延長・面積)
 

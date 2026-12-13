@@ -1125,6 +1125,14 @@ function canvasTex(cv){
   t.encoding=THREE.sRGBEncoding;    // 色を持つテクスチャはsRGBとして読む
   return t;
 }
+/* 足した物の識別子で Math.random を使わない(2026-12):three.js は材質・形・画像・物体を作るたびに Math.random で uuid を作るので、
+   物を足すと種を固定した乱数の並びがずれ、後で作る木・車・人の大きさや色が変わる(撮影の比較・⑫の負荷の測定が動く)。
+   足した物はこの中で作る(中だけ別の乱数。並びは変わらない) */
+let QR_S=0x2545f491;
+function quietRand(fn){
+  const r=Math.random; Math.random=()=>{ QR_S=(Math.imul(QR_S,1664525)+1013904223)>>>0; return QR_S/4294967296; };
+  try{ return fn(); } finally{ Math.random=r; }
+}
 /* ---- 空のテクスチャ(正距円筒) ------------------------------------------------
    天頂→地平→地平下のグラデーションに、太陽の方向のほのかな暖色を重ねる。
    球面のUVに合わせて画素ごとに向きを求める(SphereGeometry の並びに一致):
@@ -1509,13 +1517,14 @@ function MG(){
     const out=[];
     for(const [mat,q] of B){
       if(!q.nv) continue;
-      const g=new THREE.BufferGeometry();
-      g.setAttribute('position',new THREE.Float32BufferAttribute(q.p,3));
-      g.setAttribute('normal',new THREE.Float32BufferAttribute(q.n,3));
-      if(mat.vertexColors) g.setAttribute('color',new THREE.Float32BufferAttribute(q.c,3));
-      if(q.u.length) g.setAttribute('uv',new THREE.Float32BufferAttribute(q.u,2));
-      g.setIndex(q.i);
-      const m=new THREE.Mesh(g,mat);
+      const mk=()=>{ const g=new THREE.BufferGeometry();
+        g.setAttribute('position',new THREE.Float32BufferAttribute(q.p,3));
+        g.setAttribute('normal',new THREE.Float32BufferAttribute(q.n,3));
+        if(mat.vertexColors) g.setAttribute('color',new THREE.Float32BufferAttribute(q.c,3));
+        if(q.u.length) g.setAttribute('uv',new THREE.Float32BufferAttribute(q.u,2));
+        g.setIndex(q.i);
+        return new THREE.Mesh(g,mat); };
+      const m=(mat.userData&&mat.userData.quiet)?quietRand(mk):mk();       // 足した材質の形は乱数を使わない(quietRand)
       parent.add(m); out.push(m);
       MG_STAT.meshes++; MG_STAT.tris+=q.i.length/3; MG_STAT.verts+=q.nv;
     }
@@ -3699,6 +3708,22 @@ function textSprite(main,sub,big){
 }
 const TACTILE_IN=0.45, TACTILE_HW=0.15;   // 縁からの距離 / 帯の半幅[m]
 const TACTILE_TOL=2.5;                     // 縁の外側どれだけ以内に線路があれば「線路側」か[m]
+/* 点字ブロックの模様(2026-12。tokyo-subway-simulator〔MIT〕の点状ブロックの描き方を参考に):1枚=30cm 角。点の突起と、ホームの内側の辺に
+   内方線(線状の突起)=内方線付き点状ブロック。Lambert は凹凸のマップを受けないので、突起の明るい頂と影を描いた画像(上から見た凹凸)にする。
+   u=s/0.3(線路の向き)・v=0〜1(帯の幅。1=ホームの内側)。夜は同じ画像を発光に使う(EMI の tactile) */
+const TACTILE_TEX=quietRand(function(){
+  const cv=document.createElement('canvas'); cv.width=cv.height=64; const c=cv.getContext('2d');
+  c.fillStyle='#d8b13a'; c.fillRect(0,0,64,64);
+  c.fillStyle='#a9852a'; c.fillRect(0,0,64,1); c.fillRect(0,0,1,64);           // ブロックの目地
+  const dot=(x,y,r)=>{ c.fillStyle='#8f6f20'; c.beginPath(); c.arc(x+0.9,y+1.1,r,0,7); c.fill();   // 影
+    c.fillStyle='#e6c24e'; c.beginPath(); c.arc(x,y,r,0,7); c.fill();
+    c.fillStyle='#f7dd7a'; c.beginPath(); c.arc(x-r*0.3,y-r*0.3,r*0.45,0,7); c.fill(); };      // 頂の明るい所
+  for(let i=0;i<5;i++) for(let j=0;j<4;j++) dot(7+i*12.5,22+j*11.5,3.6);               // 点 5×4(画像の上=ホームの内側に内方線)
+  c.fillStyle='#8f6f20'; c.fillRect(4,7,57,6); c.fillStyle='#e6c24e'; c.fillRect(3,5,57,5);    // 内方線
+  c.fillStyle='#f7dd7a'; c.fillRect(3,5,57,1.5);
+  const t=canvasTex(cv); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=4; return t;
+});
+MAT.tactile=quietRand(()=>M(0xffffff,{map:TACTILE_TEX,emissiveMap:TACTILE_TEX})); MAT.tactile.userData.quiet=true;
 const PLATS=[];                            // ホームの登録簿(検証用)
 /* その位置・そのオフセットの近くに線路があるか(6章の登録簿 TRACKS を見る)。
    相対式ホームの外側や単式ホームの背面には線路が無いので、点字ブロックを敷かない。 */
@@ -3733,8 +3758,8 @@ function platDetail(S,x0,x1,offC,hw,y,o,sh){
     const edge=offC+sg*hw;
     if(!trackNear(mid,edge+sg*TACTILE_TOL/2,TACTILE_TOL/2)) continue;
     const of=offC+sg*(hw-TACTILE_IN), f=SH[sg>0?1:0];
-    S.mg.col(0xe0b93c).loft(V,x0+0.3,x1-0.3,s=>{const c=of+f(s);return [[c-TACTILE_HW,yt],[c+TACTILE_HW,yt],[c+TACTILE_HW,yt+0.012],[c-TACTILE_HW,yt+0.012]];},
-      {closed:true,tag:'点字ブロック',step:1,tol:0.005});
+    S.mg.loft(MAT.tactile,x0+0.3,x1-0.3,s=>{const c=of+f(s);return [[c-TACTILE_HW,yt],[c+TACTILE_HW,yt],[c+TACTILE_HW,yt+0.012],[c-TACTILE_HW,yt+0.012]];},
+      {closed:true,tag:'点字ブロック',step:1,tol:0.005,uv:(s,q)=>[s/0.3,0.5-sg*(q[0]-of-f(s))/(2*TACTILE_HW)]});   // v=1 がホームの内側(内方線)
     tac.push(of);
   }
   for(const e of [x0+0.25,x1-0.25]){   // ホーム端の柵(転落防止)。板+笠木+支柱。幅はその s の縁から縁
@@ -3928,18 +3953,27 @@ function pidsQuad(Sx,r,s,off,y0,y1,w,face,rot){
   Sx.face(MAT.pids,[P(L,y0),P(R,y0),P(R,y1),P(L,y1)],out,pidsUV(r,rot));
 }
 /* 出口(黄)。階段のピクトグラムと「出口 Exit」 */
-function pidsExit(w){
-  return pidsCell('exit'+w,w,function(c,x,y,W,H){
+/* 乗り換え(2026-12。tokyo-subway-simulator の出口の案内の「のりかえ」を参考):明大前=井の頭線・下高井戸=世田谷線。出口の案内の右に暗い板 */
+const XFER_OF={'明大前':'井の頭線','下高井戸':'世田谷線'};
+function pidsExit(w,xf){
+  return pidsCell('exit'+w+(xf||''),w,function(c,x,y,W,H){
     c.fillStyle='#f6c800'; c.fillRect(x,y,W,H);
     c.fillStyle='#e0b200'; c.fillRect(x,y+H-5,W,5);
-    const cx=x+W/2-(w===2?150:120), b=y+H-22;                 // 階段(下りる人)のピクトグラム
+    if(xf){
+      const pw=w===2?320:190, px=x+W-pw-10;
+      c.fillStyle='#2b3036'; c.fillRect(px,y+10,pw,H-22);
+      c.fillStyle='#ffffff'; c.textAlign='center'; c.textBaseline='middle';
+      pFit(c,'のりかえ',22,pw-16,'700'); c.fillText('のりかえ',px+pw/2,y+34);
+      pFit(c,xf,40,pw-16,'800'); c.fillText(xf,px+pw/2,y+76);
+    }
+    const cx=xf?(w===2?x+W/2-300:x+62):x+W/2-(w===2?150:120), b=y+H-22;   // 階段(下りる人)のピクトグラム
     c.fillStyle='#111';
     for(let i=0;i<4;i++) c.fillRect(cx-44+i*20,b-(4-i)*18,20,(4-i)*18);
     c.beginPath(); c.arc(cx+24,y+24,9,0,Math.PI*2); c.fill();
     c.fillRect(cx+18,y+34,12,24);
     c.textBaseline='middle'; c.textAlign='left';
     pFit(c,'出口',70,170,'800'); c.fillText('出口',cx+70,y+H/2+2);
-    pFit(c,'Exit',44,120,'700'); c.fillText('Exit',cx+220,y+H/2+6);
+    if(!(xf&&w===1)){ pFit(c,'Exit',44,120,'700'); c.fillText('Exit',cx+220,y+H/2+6); }
   });
 }
 /* 番線案内の半分(1つの線)。t={n,dest,en}。arrow=-1:左端に左向きの矢印/+1:右端に右向き/0:なし */
@@ -4087,7 +4121,7 @@ function staTracks(st,pm){
 function stairGuide(md,w,s,yA,yB){
   const f=w.dir||1, oc=(w.o0+w.o1)/2, T=w.trk||[], two=T.length>=2, W=two?2.8:1.4;
   const fP=f>0?'e':'w', fS=f>0?'w':'e';          // ホーム側を向く面(法線 -f)/階段側を向く面(法線 +f)
-  pidsQuad(md,pidsExit(two?2:1),s-f*0.012,oc,yA,yB,W,fP);
+  pidsQuad(md,pidsExit(two?2:1,XFER_OF[w.st&&w.st.n]),s-f*0.012,oc,yA,yB,W,fP);
   const lf=f>0?1:-1;                              // 階段側の面を見る人(-f を向く)の左は lf·off の側
   const ord=T.slice().sort((a,b)=>lf*(b.off-a.off));
   if(two){
@@ -4353,9 +4387,13 @@ function elevator(S,s,o,y,col,Hh){
    (ホームドアの線区は車上の車内モニター式になる見込み。利用者指示で撤去) */
 function benchAt(md,s,o,y,face){                 // face=+1/-1:座る人が向く off の向き
   const yt=y+STD.PLAT;
-  md.col(0xa87c50).box(SV,s,o,yt+0.40,yt+0.46,1.8,0.44,{tag:'ベンチ'});
-  md.col(0xa87c50).box(SV,s,o-face*0.24,yt+0.50,yt+0.88,1.8,0.05);
-  for(const d of[-0.75,0.75]) md.col(0x6c737b).box(SV,s+d,o,yt,yt+0.40,0.06,0.40,{skip:'-y'});
+  md.col(0x6c737b).box(SV,s,o,yt+0.36,yt+0.40,1.8,0.44,{tag:'ベンチ'});          // 座を受ける梁(登録の範囲は以前の座と同じ)
+  for(const d of[-0.6,0,0.6]){                    // 1席ずつの座と背(2026-12。tokyo-subway-simulator の bench() を参考)
+    md.col(0xa87c50).box(SV,s+d,o,yt+0.40,yt+0.46,0.54,0.44);
+    md.col(0xa87c50).box(SV,s+d,o-face*0.24,yt+0.50,yt+0.88,0.54,0.05);
+  }
+  for(const d of[-0.9,-0.3,0.3,0.9]) md.col(0x8d949b).box(SV,s+d,o-face*0.02,yt+0.46,yt+0.64,0.04,0.38);   // ひじ掛け
+  for(const d of[-0.75,0.75]) md.col(0x6c737b).box(SV,s+d,o,yt,yt+0.36,0.06,0.40,{skip:'-y'});
 }
 /* 自動販売機(飲料)。機体はその色(赤・青・白)、前面は商品見本の窓・投入口・取出口を描いた光る面。
    以前は白い箱に赤/青の板だけで、ごみ箱と見分けにくかった(利用者の問い合わせ) */
@@ -4838,6 +4876,11 @@ for(const s of STA){
         S.mg.col(0xd5d8db).box(SV,cs,pcs(cs),y+STD.CAN0-0.35,y+STD.CAN0,0.3,hw*2+0.5,{skip:'+y'});   // 上屋の梁
       }
       S.md.col(0xb9bec4).box(SV,cs,colO,y+STD.PLAT,y+STD.PLAT+0.04,0.55,0.55,{skip:'-y'});     // 柱脚
+      if(((k%3)+3)%3===1){                          // 3本に1本:柱の脇に消火器の箱(赤)。床の上の物として登録(人が避ける)
+        const rr=big?0.2:0.16;
+        S.md.col(0xc4262c).box(SV,cs+rr+0.10,colO,y+STD.PLAT,y+STD.PLAT+0.62,0.18,0.30,{skip:'-y',tag:'消火器'});
+        S.md.col(0xf2f2ee).box(SV,cs+rr+0.10,colO,y+STD.PLAT+0.44,y+STD.PLAT+0.52,0.185,0.22,{skip:'-y-x'});
+      }
     }
     // 吊りレール(大屋根)/上屋の下に、駅名標と照明
     const ry0=big?y+STD.RAIL0:y+STD.CAN0-0.2, ry1=big?y+STD.RAIL1:y+STD.CAN0;
@@ -4847,6 +4890,14 @@ for(const s of STA){
         S.md.col(0x9aa1a8).tube(SV,[A.f.x,ry1,A.f.z],[A.f.x,y+STD.CEIL,A.f.z],0.025,4);}
     }
     S.md.col(0xf6f5ee); hS(S.md,SV,x0+5,x1-5,q=>pcs(q)-0.09,q=>pcs(q)+0.09,ry0-0.02,false);   // 照明の帯
+    { // 天井の照明器具の列(2026-12。tokyo-subway-simulator の canopy() の器具の列を参考):帯の両脇に 3.5m おき・長さ 1.4m の器具(枠と光る面)
+      const yC=big?y+STD.CEIL:y+STD.CAN0, dx=Math.min(hw*0.55,1.9);
+      for(let r=x0+6;r<x1-6;r+=3.5) for(const k of[-1,1]){
+        const o=pcs(r)+k*dx;
+        S.md.col(0x8d949b).box(SV,r,o,yC-0.07,yC,1.5,0.24,{skip:'+y'});
+        S.md.col(0xfbfaf2).box(SV,r,o,yC-0.085,yC-0.07,1.4,0.17,{skip:'+y'});
+      }
+    }
     for(const d of[-75,-45,0,45,75]){                // 駅名標(階段・EVの上を避ける)
       const ss=pm+d; if(nearAny(ss,lifts,1.5)) continue;
       for(const f of[1,-1]) signQuad(S.mg,3*i+(f>0?0:1),ss,pcs(ss)+f*0.035,ry0-0.55,ry0-0.1,1.6,f);
@@ -5166,6 +5217,45 @@ buildCatenary();   // 6b章:架線
 // 高架橋・軌道・架線の区画(5章・6a章・6b章)を Mesh にする
 viaFlush();
 scene.traverse(o=>{if(o.isMesh&&o.material===MAT_FENCE) o.userData.flat=true;});   // 掘割の金網は影を受けるだけ
+/* ---- 距離標(2026-12。tokyo-subway-simulator〔MIT〕の way.ts の距離標を参考に、京王線の営業キロで)----
+   100m ごと(営業キロ。駅の営業キロ KMA から X() で s へ)に、下り線の左=南の高欄(掘割は擁壁)の内面から線路の側へ出した小さな板。
+   板は線路に直角(両面。前面展望で正面に見える)、白地に黒の数字:100m は百の位の数字・1km ごとは km の数字と下の太い帯(推定の意匠)。
+   ホームの範囲(±5m)には置かず、架線柱の 0.9m 内は 1m ずらす。全部で1つの Mesh(画像の中の升を UV で引く)。登録簿 KMPOSTS */
+const KMPOSTS=[];
+quietRand(()=>{ const cw=48, ch=64, cv=document.createElement('canvas'); cv.width=512; cv.height=128; const c=cv.getContext('2d');
+  const cell=(i,r,txt,km)=>{ const x=i*cw, y=r*ch;
+    c.fillStyle='#f3f2ec'; c.fillRect(x,y,cw,ch); c.strokeStyle='#161616'; c.lineWidth=3; c.strokeRect(x+2.5,y+2.5,cw-5,ch-5);
+    c.fillStyle='#141414'; c.textAlign='center'; c.textBaseline='middle';
+    c.font='bold '+(txt.length>1?26:38)+'px sans-serif'; c.fillText(txt,x+cw/2,y+(km?ch*0.40:ch*0.52));
+    if(km) c.fillRect(x+8,y+ch*0.70,cw-16,7); };
+  for(let d=0;d<10;d++) cell(d,0,String(d),false);
+  for(let k=3;k<=12;k++) cell(k-3,1,String(k),true);
+  const mat=M(0xffffff,{map:canvasTex(cv)}), P=[], N=[], UV=[], I=[];
+  const quad=(Q,n,u0,u1,v0,v1)=>{ const b=P.length/3, e1=[Q[1][0]-Q[0][0],Q[1][1]-Q[0][1],Q[1][2]-Q[0][2]], e2=[Q[3][0]-Q[0][0],Q[3][1]-Q[0][1],Q[3][2]-Q[0][2]];
+    const cz=e1[1]*e2[2]-e1[2]*e2[1], cx=e1[2]*e2[0]-e1[0]*e2[2], cy=e1[0]*e2[1]-e1[1]*e2[0], f=cz*n[0]+cx*n[1]+cy*n[2]>=0;
+    for(const q of Q){ P.push(q[0],q[1],q[2]); N.push(n[0],n[1],n[2]); }
+    UV.push(u0,v0, u1,v0, u1,v1, u0,v1);
+    if(f) I.push(b,b+1,b+2, b,b+2,b+3); else I.push(b,b+2,b+1, b,b+3,b+2); };
+  const inPlat=x=>STA.some(st=>{const r=platRange(st); return x>r[0]-5&&x<r[1]+5;});
+  for(let k=30;k<=120;k++){
+    let x=X(k/10); if(x<DOM.x0+3||x>DOM.x1-3||inPlat(x)) continue;
+    for(let t=0;t<3&&POLE_S.some(q=>Math.abs(q-x)<0.9);t++) x+=1.0;
+    const sg=-1, wall=(x<DECK_END?deckHalf(x,sg):cutHalf(x,sg))-0.24, oOut=-(wall-0.005), oIn=-(wall-0.20);
+    const y0=railY(x)+RAIL_TOP+0.35, y1=y0+0.30, km=(k%10===0);
+    const col=km?(k/10-3):(k%10), row=km?1:0, u0=col*cw/512, u1=(col+1)*cw/512, v0=1-(row+1)*ch/128, v1=1-row*ch/128;
+    const fa=frame(x-0.5,0), fb=frame(x+0.5,0), T=[fb.x-fa.x,0,fb.z-fa.z], tl=Math.hypot(T[0],T[2]); T[0]/=tl; T[2]/=tl;   // T=s の増える向き(西)
+    for(const [ds,dir] of [[-0.01,-1],[0.01,1]]){
+      const A=frame(x+ds,oOut), B=frame(x+ds,oIn), n=[T[0]*dir,0,T[2]*dir];
+      // 東を向く面(下りの運転台から):左=高欄の側。西を向く面(上り):左=線路の側
+      const L=dir<0?A:B, R=dir<0?B:A;
+      quad([[L.x,y0,L.z],[R.x,y0,R.z],[R.x,y1,R.z],[L.x,y1,L.z]],n,u0,u1,v0,v1);
+    }
+    KMPOSTS.push({km:k/10,s:x,off:(oOut+oIn)/2,oIn:oIn,oOut:oOut,y0:y0,y1:y1,big:km});
+  }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));
+  g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(UV,2)); g.setIndex(I);
+  const m=new THREE.Mesh(g,mat); m.name='距離標'; scene.add(m);
+});
 for(const gq of XINGS){
   const sp=textSprite('旧 '+gq[0]+'踏切',null,false);
   sp.scale.set(64,12.6,1);
@@ -6580,6 +6670,7 @@ const NIGHT=(function(){
     ['barrier',0x14161b], ['rail',    0x1d2026], ['pole', 0x0e1014],
     // 結合ジオメトリ(3b章):駅はホーム・上屋と同じく明るめ、高架橋は桁と同じ
     ['stVC',   0x6a6458], ['vdVC',    0x101216], ['tie', 0x0e1014],
+    ['tactile',0x5a554a], ['psdLeaf', 0x5a554a],       // 点字ブロック・ホームドアの戸(画像を掛けた発光)
   ];
   /* 駅(結合ジオメトリ MAT.stVC)は夜に強く照らされている(利用者指示:駅部はもっと明るい)。
      emissive を一様に足すと暗い外装まで白く浮くので、**面の色(頂点カラー)を掛けた**発光にする
@@ -6614,6 +6705,51 @@ const NIGHT=(function(){
   for(const m of [MAT.vdVC,MAT.tie,MAT.rail,MAT.railRust,MAT.fast,MAT_BALLAST,MAT_TONGUE]) staLitPatch(m);
   return {group:G, set:set, stat:NIGHT_STAT};
 })();
+/* ---- コンクリートの肌(2026-12。tokyo-subway-simulator〔MIT〕の materials.ts のコンクリートの細かいむらを参考に、画像は持たず
+   読み込み時に作る)----
+   高架橋・道床・掘割の擁壁(結合ジオメトリ vdVC)の色に、世界座標の三面投影で細かいむら(256 四方の周期的な値ノイズ 5段+気泡の点)を掛ける。
+   2つの縮尺(3.1m・11.3m)を重ねて繰り返しを目立たせない。鉛直の面は横の位置だけで変わる薄い縦の雨筋(緑の値)。掛ける量は平均 1.0
+   (0.84〜1.16)なので、遠くで縮小の段が平らになれば元の色と同じ。照明・影・夜の発光(面の色を掛けた灯り)はそのまま */
+const CN_TEX=quietRand(function(){
+  const N=256, cv=document.createElement('canvas'); cv.width=cv.height=N; const c=cv.getContext('2d'), im=c.createImageData(N,N);
+  let sd=91173; const rnd=()=>{ sd=(sd*16807)%2147483647; return (sd-1)/2147483646; };     // 街の乱数と独立(Math.random の並びを変えない)
+  const val=[], A=[0.5,0.25,0.14,0.08,0.05], F=[4,8,16,32,64];
+  for(const f of F){ const g=new Float32Array(f*f); for(let i=0;i<g.length;i++) g[i]=rnd(); val.push(g); }
+  const st=new Float32Array(32); for(let i=0;i<32;i++) st[i]=rnd();
+  const L=new Float32Array(N*N);
+  for(let y=0;y<N;y++) for(let x=0;x<N;x++){ let v=0;
+    for(let o=0;o<F.length;o++){ const f=F[o], g=val[o], fx=x*f/N, fy=y*f/N, x0=Math.floor(fx), y0=Math.floor(fy), tx=fx-x0, ty=fy-y0;
+      const sx=tx*tx*(3-2*tx), sy=ty*ty*(3-2*ty), x1=(x0+1)%f, y1=(y0+1)%f;
+      v+=A[o]*((g[y0*f+x0]*(1-sx)+g[y0*f+x1]*sx)*(1-sy)+(g[y1*f+x0]*(1-sx)+g[y1*f+x1]*sx)*sy); }
+    L[y*N+x]=v/1.02; }
+  for(let k=0;k<700;k++){ const px=rnd()*N, py=rnd()*N, r=0.6+rnd()*0.9;            // 気泡(暗い点)
+    for(let y=Math.floor(py-2);y<=py+2;y++) for(let x=Math.floor(px-2);x<=px+2;x++){ const d=Math.hypot(x+0.5-px,y+0.5-py);
+      if(d<r){ const i=((y+N)%N)*N+((x+N)%N); L[i]*=0.72+0.28*d/r; } } }
+  let m=0; for(let i=0;i<N*N;i++) m+=L[i]; m/=N*N;
+  for(let y=0;y<N;y++) for(let x=0;x<N;x++){ const i=y*N+x, k=4*i, fx=x*32/N, x0=Math.floor(fx), t=fx-x0, s2=t*t*(3-2*t);
+    const sv=st[x0%32]*(1-s2)+st[(x0+1)%32]*s2;
+    im.data[k]=Math.round(255*Math.min(1,Math.max(0,0.5+(L[i]-m)))); im.data[k+1]=Math.round(255*sv); im.data[k+2]=0; im.data[k+3]=255; }
+  c.putImageData(im,0,0);
+  const t=canvasTex(cv); t.encoding=THREE.LinearEncoding; t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=8;   // 色ではなく掛ける量
+  return t;
+});
+function concretePatch(mat){
+  if(!mat||mat.userData.concrete) return;
+  const prev=mat.onBeforeCompile; mat.userData.concrete=true;
+  mat.onBeforeCompile=function(sh,r){
+    if(prev&&prev!==THREE.Material.prototype.onBeforeCompile) prev.call(this,sh,r);
+    sh.uniforms.tCn={value:CN_TEX};
+    sh.vertexShader='varying vec3 vCnW; varying vec3 vCnN;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n  { vec4 cw=vec4(transformed,1.0); vec3 cn=objectNormal;\n#ifdef USE_INSTANCING\n  cw=instanceMatrix*cw; cn=mat3(instanceMatrix)*cn;\n#endif\n  vCnW=(modelMatrix*cw).xyz; vCnN=mat3(modelMatrix)*cn; }');
+    sh.fragmentShader='varying vec3 vCnW; varying vec3 vCnN; uniform sampler2D tCn;\n'+sh.fragmentShader.replace('#include <color_fragment>',
+      '#include <color_fragment>\n  { vec3 an=abs(normalize(vCnN)); bool hz=an.y>0.7; vec2 uv=hz?vCnW.xz:(an.x>an.z?vCnW.zy:vCnW.xy);\n'+
+      '    float d=texture2D(tCn,uv/3.1).r*0.65+texture2D(tCn,uv/11.3+0.37).r*0.35, f=0.84+0.32*d;\n'+
+      '    if(!hz) f*=1.0-0.07*texture2D(tCn,vec2(uv.x/7.7,0.5)).g;\n    diffuseColor.rgb*=f; }');
+  };
+  const pk0=mat.customProgramCacheKey, pk=Object.prototype.hasOwnProperty.call(mat,'customProgramCacheKey')?pk0.call(mat):(prev?String(prev):'');
+  mat.customProgramCacheKey=()=>'concrete|'+pk;                  // 前の手当ての鍵+自分の印
+}
+concretePatch(MAT.vdVC);
 
 //@@PART 79
 /* ============ 9. 列車(京王8000系) ============ */
@@ -8826,7 +8962,76 @@ function carInstDraw(cam){
   }
   CAR_INST.drawn=tot;
 }
-scene.onBeforeRender=function(r,sc,cam){ carInstDraw(cam); };
+scene.onBeforeRender=function(r,sc,cam){ carInstDraw(cam); carBlobDraw(cam); headPoolDraw(); };
+/* ---- 車両の接地影と夜の前照灯の光(2026-12。tokyo-subway-simulator〔MIT〕の world.ts の車両の下の影の板と前照灯を参考)----
+   ① 接地影:車両の下(レール面の 0.16m 下)に縁をぼかした暗い板。全車両で1つの InstancedMesh(描画1回)。遠くの影の地図は動く物を写さない
+      ので、遠くの列車が浮いて見えた。600〜1500m で薄くし、それより遠くは描かない(霧の中で黒い帯が残らない)
+   ② 前照灯の光:夜だけ、走行列車の先頭(と運転モードの自列車)の前 44m の線路に帯(線路に沿って縦断も追う)。下の色に (1+光) を掛ける合成
+      =照らされた見え方(黒い物は黒いまま。足し算だと霧のように浮く)。描画1回。レール面の 1.2cm 上なのでレールも照らす */
+const CAR_BLOB=quietRand(function(){
+  const cv=document.createElement('canvas'); cv.width=128; cv.height=32; const c=cv.getContext('2d'), im=c.createImageData(128,32);
+  const ss=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t);};
+  for(let j=0;j<32;j++) for(let i=0;i<128;i++){ const u=(i+0.5)/128, v=(j+0.5)/32, k=4*(j*128+i);
+    im.data[k]=im.data[k+1]=im.data[k+2]=0; im.data[k+3]=Math.round(255*0.5*ss(0,0.16,u)*ss(0,0.16,1-u)*ss(0,0.45,v)*ss(0,0.45,1-v)); }
+  c.putImageData(im,0,0);
+  const g=new THREE.PlaneGeometry(1,1); g.rotateX(-Math.PI/2);     // x=車の長さ・z=幅(画像の横=長さ)
+  const m=new THREE.MeshBasicMaterial({map:canvasTex(cv),transparent:true,depthWrite:false,fog:false});
+  m.onBeforeCompile=function(sh){ sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n#ifdef USE_COLOR\n diffuseColor.a*=vColor.r;\n#endif'); };
+  m.customProgramCacheKey=()=>'carBlob';
+  const im2=new THREE.InstancedMesh(g,m,400); im2.frustumCulled=false; im2.renderOrder=-1;
+  im2.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im2.setColorAt(0,new THREE.Color(1,1,1)); im2.count=0;   // 色の枠は count を 0 にする前に(setColorAt が count の数で作る)
+  im2.userData.decal=true; im2.userData.mv=true; im2.castShadow=false; im2.name='車両の接地影';
+  scene.add(im2); return im2;
+});
+const _cbM=new THREE.Matrix4(), _cbL=new THREE.Matrix4(), _cbC=new THREE.Color(), _cbV=new THREE.Vector3();
+function carBlobDraw(cam){
+  let n=0;
+  for(const g of CARS_ALL){
+    if(n>=400||!g.visible||!g.parent) continue;
+    if(g.parent!==scene&&!(g.parent.userData.xtrain&&g.parent.visible&&g.parent.parent===scene)) continue;
+    _cbV.setFromMatrixPosition(g.matrixWorld); const d=_cbV.distanceTo(cam.position); if(d>1500) continue;
+    const xs=g.userData.xcar, L=(xs==='300'?8.6:xs==='1000'?18.6:19.6)+1.6, W=(xs==='300'?2.5:2.8)+2.2;   // 車体の外へ 0.8〜1.1m ぼかす(上から見て縁に陰)
+    _cbL.makeScale(L,1,W).setPosition(0,-0.16,0); _cbM.multiplyMatrices(g.matrixWorld,_cbL);
+    CAR_BLOB.setMatrixAt(n,_cbM); const f=1-Math.min(1,Math.max(0,(d-600)/900)); CAR_BLOB.setColorAt(n,_cbC.setRGB(f,f,f)); n++;
+  }
+  CAR_BLOB.count=n; CAR_BLOB.instanceMatrix.needsUpdate=true; if(CAR_BLOB.instanceColor) CAR_BLOB.instanceColor.needsUpdate=true;
+}
+const HEAD_POOL=quietRand(function(){
+  const cv=document.createElement('canvas'); cv.width=32; cv.height=128; const c=cv.getContext('2d'), im=c.createImageData(32,128);
+  const ss=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t);};
+  for(let j=0;j<128;j++) for(let i=0;i<32;i++){ const u=(i+0.5)/32, v=1-(j+0.5)/128, k=4*(j*32+i);   // 画像の下=列車の前端
+    const I=0.95*(1-ss(0.45,1,Math.abs(2*u-1)))*ss(0,0.05,v)*Math.pow(1-v,1.25);
+    const e=x=>Math.round(255*(x<=0.0031308?12.92*x:1.055*Math.pow(x,1/2.4)-0.055));    // sRGB で書く(読むときに光の量 I へ戻る)
+    im.data[k]=e(I); im.data[k+1]=e(I*0.94); im.data[k+2]=e(I*0.82); im.data[k+3]=255; }
+  c.putImageData(im,0,0);
+  const N=8, R=9, P=new Float32Array(N*R*2*3), UV=new Float32Array(N*R*2*2), I=[];
+  for(let t=0;t<N;t++) for(let k=0;k<R;k++){ const b=(t*R+k)*2; UV.set([0,k/(R-1),1,k/(R-1)],b*2);
+    if(k<R-1) I.push(b,b+2,b+1, b+1,b+2,b+3); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(P,3)); g.setAttribute('uv',new THREE.BufferAttribute(UV,2)); g.setIndex(I);
+  const t=canvasTex(cv);                                       // 光の量(sRGB で符号化した画像。読むと線形の量)
+  const m=new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,fog:false,toneMapped:false,side:THREE.DoubleSide,
+    blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.DstColorFactor,blendDst:THREE.OneFactor});
+  m.color.setRGB(2.2,2.1,1.95);      // 光の量(画像の 0〜1 を 0〜2.2 倍に。下の色は最大 3.1 倍。8bit の画面に直接描くときは 2 倍まで)
+  const mesh=new THREE.Mesh(g,m); mesh.frustumCulled=false; mesh.visible=false; mesh.renderOrder=-1;
+  mesh.userData.decal=true; mesh.userData.mv=true; mesh.name='前照灯の光'; scene.add(mesh);
+  return {mesh:mesh,P:P,N:N,R:R};
+});
+function headPoolDraw(){
+  const H=HEAD_POOL, on=NIGHT_ON&&trainsOn; H.mesh.visible=on; if(!on) return;
+  const runs=[];
+  for(const t of trains) if(t.cars[0]&&t.cars[0].visible) runs.push([t.x+t.dir*CAR_HALF,t.dir,trainZf(t)]);
+  if(rideOn) runs.push([rideS,1,rideZf]);
+  H.P.fill(0);
+  for(let i=0;i<Math.min(H.N,runs.length);i++){
+    const [s0,dir,zf]=runs[i];
+    for(let k=0;k<H.R;k++){
+      const s=s0+dir*k*5.5, b=(i*H.R+k)*2; if(s<DOM.x0||s>DOM.x1) continue;
+      const o=zf(s), y=railY(s)+RAIL_TOP+0.012, a=frame(s,o-1.8), c=frame(s,o+1.8);
+      H.P.set([a.x,y,a.z,c.x,y,c.z],b*3);
+    }
+  }
+  H.mesh.geometry.attributes.position.needsUpdate=true;
+}
 
 /* ---- 9-12. 1両を組み立てる ------------------------------------------------------
    opt: cabF/cabR=運転台が+x側/−x側 / panto=パンタあり / motor=電動車(軸距2.2)
@@ -9368,31 +9573,107 @@ const PARKS=[];
    停車中(発車の3秒前まで)だけ開く。                                          */
 const PSD=[];
 const G_PSD_LEAF=new THREE.BoxGeometry(1,1.22,.07);
-const MAT_PSDL=M(0xdfe2e5);
+/* 戸の見た目(2026-12):京王の新型ホームドア(2023-10-20 の発表の写真=笹塚):戸袋は銀灰色、戸は濃い赤紫の枠に大きなガラス。
+   戸は列ごとに1つのインスタンスなので、ガラスは画像の透過(alphaMap)で描く(別の Mesh にすると列ごとに描画が1回増える)。
+   箱の端と上下の面はガラスの列を写さないよう、画像の枠の所だけを貼る */
+const PSD_LEAF_CV=(function(){
+  const cv=document.createElement('canvas'); cv.width=64; cv.height=96; const c=cv.getContext('2d');
+  c.fillStyle='#8c1f45'; c.fillRect(0,0,64,96);                     // 枠(下 26%・上 8%・左右 9%)
+  c.fillStyle='#2a1b20'; c.fillRect(5,7,54,65);                      // ガラスの縁のゴム
+  const g=c.createLinearGradient(0,8,0,70); g.addColorStop(0,'#e3ecf1'); g.addColorStop(1,'#b9c7d0');
+  c.fillStyle=g; c.fillRect(6,8,52,63);                              // ガラス(空と周りを映す明るい灰青)
+  c.fillStyle='#a8325a'; c.fillRect(0,72,64,2);                      // 腰の段
+  return cv;
+})();
+const PSD_LEAF_AL=quietRand(function(){
+  const cv=document.createElement('canvas'); cv.width=64; cv.height=96; const c=cv.getContext('2d');
+  c.fillStyle='#ffffff'; c.fillRect(0,0,64,96); c.fillStyle='#4a4a4a'; c.fillRect(6,8,52,63);   // ガラスは約3割の不透明
+  return canvasTex(cv);                          // alphaMap は色空間の変換を受けない(緑の値をそのまま使う)
+});
+// 材質は以前の戸の材質(M(0xdfe2e5))と同じく乱数を使い、画像だけ quietRand の中で作る(乱数の並びを以前と同じに)
+MAT.psdLeaf=M(0xffffff,Object.assign(quietRand(()=>({map:canvasTex(PSD_LEAF_CV),emissiveMap:canvasTex(PSD_LEAF_CV)})),{alphaMap:PSD_LEAF_AL,transparent:true}));
+(function(){                                     // 端・上・下の面は枠の色の所だけ(u,v を枠の中へ寄せる)
+  const uv=G_PSD_LEAF.attributes&&G_PSD_LEAF.attributes.uv; if(!uv||!uv.setX) return;   // 検証のスタブの箱は u,v を持たない
+  for(let f=0;f<4;f++) for(let k=0;k<4;k++){ const i=f*4+k;          // +x,-x,+y,-y の面
+    if(f<2) uv.setX(i,0.03); else { uv.setX(i,0.5); uv.setY(i,f===2?0.98:0.03); } }
+  uv.needsUpdate=true;
+})();
+const MAT_PSDL=MAT.psdLeaf;
 const PSD_OPEN=0.80;                      // 開口の半幅[m](開口1.60m)
 /* 開口と開口の間の固定部(戸袋)。扉はこの中へ引き込まれる。
    駅ごとの結合ジオメトリ(STG)へ積む:1個ずつ Mesh にすると1列あたり約250回の描画になり、
    ホームドアだけで運転モードの描画の7割を占めていた(2026-10 実測 5,400回/画)。
    ・戸袋(白)と笠木(濃灰)は常に描く。京王の藍の帯と開口脇の支柱は近くだけ(LOD) */
 const PSD_H=1.22, PSD_T=0.24;             // 高さ(ホーム面から)・戸袋の厚さ[m]
+const PSD_BODY=0xc5c9cc, PSD_RIM=0xa9aeb3, PSD_KICK=0x4c5054, PSD_SEAM=0x8d9298, PSD_LAMP=0xd23a2a, MARK_BLUE=0x2c5fb4;
+/* 戸袋(2026-12 京王の新型ホームドアの写真に合わせた):銀灰の板(約0.95m ごとの継ぎ目)・上の縁・足元の濃い灰の帯。開口の脇の支柱の上に
+   状態表示灯(赤)。以前の白い箱と藍の帯は写真に無い */
 function psdFixed(S,a,b,off0,y,sh){
   const yp=y+1.1, oA=s=>off0+(sh?sh(s):0);
   // 面する線路に沿う:列が曲がる所(待避線がホームの端で曲がる駅)は線路に沿って掃引する(2026-10-13:分岐を駅へ寄せて曲がりが急になり、
   // 2m の真っすぐな片の端が待避線の建築限界に入った)
   const bend=sh&&Math.abs(sh(a)-sh(b))>0.005;
   if(bend){
-    bar(S.mg,0xe9ebee,a,b,oA,PSD_T/2,yp,yp+PSD_H-0.10,{tag:'ホームドア'});
-    bar(S.mg,0x59626d,a,b,oA,PSD_T/2+0.03,yp+PSD_H-0.10,yp+PSD_H);
-    bar(S.md,0x1b2a66,a,b,oA,PSD_T/2+0.006,yp+PSD_H-0.36,yp+PSD_H-0.28);
+    bar(S.mg,PSD_BODY,a,b,oA,PSD_T/2,yp,yp+PSD_H-0.10,{tag:'ホームドア'});
+    bar(S.mg,PSD_RIM,a,b,oA,PSD_T/2+0.02,yp+PSD_H-0.10,yp+PSD_H);
+    bar(S.md,PSD_KICK,a,b,oA,PSD_T/2+0.025,yp,yp+0.10);
   }
   for(let i=0,n=bend?0:1;i<n;i++){
     const a1=a+(b-a)*i/n, b1=a+(b-a)*(i+1)/n, m=(a1+b1)/2, L=b1-a1, off=oA(m), ex=(n>1)?0.02:0;
-    S.mg.col(0xe9ebee).box(MAT.stVC,m,off,yp,yp+PSD_H-0.10,L+ex,PSD_T,{skip:'-y',tag:'ホームドア'});
-    S.mg.col(0x59626d).box(MAT.stVC,m,off,yp+PSD_H-0.10,yp+PSD_H,L+0.02,PSD_T+0.06,{skip:'-y'});
-    S.md.col(0x1b2a66).box(MAT.stVC,m,off,yp+PSD_H-0.36,yp+PSD_H-0.28,Math.max(0.05,L-0.02+ex),PSD_T+0.012,{skip:'-y+y'});
+    S.mg.col(PSD_BODY).box(MAT.stVC,m,off,yp,yp+PSD_H-0.10,L+ex,PSD_T,{skip:'-y',tag:'ホームドア'});
+    S.mg.col(PSD_RIM).box(MAT.stVC,m,off,yp+PSD_H-0.10,yp+PSD_H,L+0.02,PSD_T+0.04,{skip:'-y'});
+    S.md.col(PSD_KICK).box(MAT.stVC,m,off,yp,yp+0.10,Math.max(0.05,L-0.02),PSD_T+0.05,{skip:'-y'});
+    const k=Math.round(L/0.95);
+    for(let j=1;j<k;j++){ const sj=a1+L*j/k; S.md.col(PSD_SEAM).box(MAT.stVC,sj,oA(sj),yp+0.10,yp+PSD_H-0.10,0.014,PSD_T+0.006,{skip:'-y+y'}); }
   }
-  for(const e of[a+0.05,b-0.05])
+  for(const e of[a+0.05,b-0.05]){
     S.md.col(0xc4c9cf).box(MAT.stVC,e,oA(e),yp,yp+PSD_H+0.04,0.10,PSD_T+0.08,{skip:'-y'});
+    S.md.col(PSD_LAMP).box(MAT.stVC,e,oA(e),yp+PSD_H+0.04,yp+PSD_H+0.075,0.07,0.10,{skip:'-y'});   // 状態表示灯
+  }
+}
+/* 号車・ドアの板と、床の乗車位置の表示(2026-12。京王の新型ホームドアの写真:戸袋のホーム側に白い板=「10両 9号車 3番ドア」と青い線、
+   床に青い線と青い板。tokyo-subway-simulator の床の印を参考)。文字は描かず形と色だけ(遠くは数画素)。
+   線は扉の中心の ±1.15m(扉の脇に並ぶ人 ±0.85m の外)、ホームドアの線から 0.5m より奥。階段・EV の井戸の上と狭い所には描かない */
+function hQuad(Sx,s,off,ds,doff,y,col){            // 水平の四角(s の向き ds × off の向き doff)。上向き
+  const p=(a,b)=>{const f=frame(s+a,off+b);return [f.x,y,f.z];};
+  Sx.col(col).face(MAT.stVC,[p(-ds/2,-doff/2),p(ds/2,-doff/2),p(ds/2,doff/2),p(-ds/2,doff/2)],[0,1,0]);
+}
+function vQuad(Sx,s,off,ds,y0,y1,out,col){         // 縦の四角(s の向き ds)。out=法線の off の向き(±1)
+  const p=(a,y)=>{const f=frame(s+a,off);return [f.x,y,f.z];}, f0=frame(s,off), f1=frame(s,off+out);
+  Sx.col(col).face(MAT.stVC,[p(-ds/2,y0),p(ds/2,y0),p(ds/2,y1),p(-ds/2,y1)],[f1.x-f0.x,0,f1.z-f0.z]);
+}
+function psdRoom(c,offRow){                        // ホームドアの列から向かいの縁(背面)までの距離(PLATS から)
+  let best=0;
+  for(const P of PLATS){ if(c<P.x0||c>P.x1) continue;
+    for(const sg of[-1,1]) if(Math.abs(P.edge(c,sg)-offRow)<0.6) best=Math.max(best,Math.abs(P.edge(c,-sg)-offRow)); }
+  return best;
+}
+const PSD_MARKS=[];                           // 号車の板と床の案内の登録簿(検証用。⑪)
+function psdMarks(S,st,open,x1,off,y,sh,pf){
+  const yp=y+1.1, oA=s=>off+(sh?sh(s):0), wells=STAIRS.filter(w=>w.st===st);
+  for(let i=0;i<open.length;i++){
+    const c=open[i], next=i+1<open.length?open[i+1]-PSD_OPEN:x1;
+    if(next-(c+PSD_OPEN)>=0.9){                    // 開口の次の戸袋のホーム側に号車の板
+      const ps=c+PSD_OPEN+0.30, po=oA(ps)+pf*(PSD_T/2+0.003), yt=yp+PSD_H-0.16;
+      vQuad(S.md,ps,po,0.30,yt-0.20,yt,pf,0xf2f3f0);
+      vQuad(S.md,ps,po+pf*0.001,0.26,yt-0.165,yt-0.148,pf,MARK_BLUE);
+      vQuad(S.md,ps-0.07,po+pf*0.001,0.10,yt-0.11,yt-0.05,pf,0x2a2d31);
+      vQuad(S.md,ps+0.06,po+pf*0.001,0.11,yt-0.095,yt-0.07,pf,0x55595e);
+      PSD_MARKS.push({st:st.n,kind:'板',s:ps,w:0.30,off:po,y0:yt-0.20,y1:yt,lo:c+PSD_OPEN,hi:next});
+    }
+    const room=psdRoom(c,oA(c)), len=Math.min(1.6,room*0.45-0.55);
+    if(len<0.6) continue;
+    const d0=0.5, mid=d0+len/2;
+    const hit=wells.some(w=>{const lo=Math.min(w.o0,w.o1)-0.3, hi=Math.max(w.o0,w.o1)+0.3, a=oA(c)+pf*d0, b=oA(c)+pf*(d0+len);
+      return c+1.3>w.s0-0.3&&c-1.3<w.s1+0.3&&Math.max(a,b)>lo&&Math.min(a,b)<hi;});
+    if(hit) continue;
+    for(const e of[-1.15,1.15]) hQuad(S.md,c+e,oA(c+e)+pf*mid,0.05,len,yp+0.004,MARK_BLUE);
+    PSD_MARKS.push({st:st.n,kind:'床',s:c,ds:1.15,line:oA(c),a:oA(c)+pf*d0,b:oA(c)+pf*(d0+len),pf:pf,y:yp+0.004});
+    if(len>=1.2){                                  // 青い板(白い帯)
+      hQuad(S.md,c,oA(c)+pf*(d0+len*0.6),0.46,0.30,yp+0.004,MARK_BLUE);
+      hQuad(S.md,c,oA(c)+pf*(d0+len*0.6),0.36,0.07,yp+0.005,0xf2f3f0);
+    }
+  }
 }
 for(const d of PSD_DEF){
   const st=d.st, ro=runOff(st.x);
@@ -9434,6 +9715,7 @@ for(const d of PSD_DEF){
       prev=c+PSD_OPEN;
     }
     if(d.x1-prev>0.05) psdFixed(SG,prev,d.x1,off,d.y,sh);
+    if(!noStop) psdMarks(SG,st,open,d.x1,off,d.y,sh,trackOff>off?-1:1);   // 号車の板・床の乗車位置の表示
     // 扉(2枚引き)。曲線に追従させるためインスタンスで置き、開閉は行列を更新する。
     // 列ごとに形を複製して列全体の外接球を持たせ、画面の外の列は描かない(共有の形のままだと間引けない)
     const lg=G_PSD_LEAF.clone(), lp=frame((d.x0+d.x1)/2,off);
@@ -11572,7 +11854,7 @@ const POST={on:!IS_MOBILE, ao:0.7, R:1.0, th:0.82, bloomN:0.85, bloomD:0.12, rt:
     float h12(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
     void main(){
       float d=texture2D(tD,vUv).x; if(d>=0.99999){ gl_FragColor=vec4(1.); return; }
-      vec3 P=vpos(vUv); if(-P.z>250.){ gl_FragColor=vec4(1.); return; }
+      vec3 P=vpos(vUv); if(-P.z>250.){ gl_FragColor=vec4(1.); return; }        // 緑=奥行き(0〜250m を 0〜1。ならすときの境の判定)
       vec3 N=normalize(cross(dFdx(P),dFdy(P)));
       float rp=uR*uP[1][1]/(-P.z)*0.5;                                 // 半径を画面の割合に
       float a0=h12(gl_FragCoord.xy)*6.2832, occ=0.;
@@ -11580,10 +11862,15 @@ const POST={on:!IS_MOBILE, ao:0.7, R:1.0, th:0.82, bloomN:0.85, bloomD:0.12, rt:
         vec2 o=vec2(cos(a),sin(a))*rp*sqrt(t)*vec2(uRes.y/uRes.x,1.);
         vec3 S=vpos(vUv+o)-P; float l=length(S);
         occ+=max(0.,dot(N,S)/max(l,1e-3)-0.12)*smoothstep(uR*2.2,uR*0.6,l); }
-      float ao=clamp(1.-uK*occ/12.*1.6,0.,1.); gl_FragColor=vec4(ao,ao,ao,1.); }`,
+      float ao=clamp(1.-uK*occ/12.*1.6,0.,1.); gl_FragColor=vec4(ao,-P.z/250.,0.,1.); }`,
     {tD:{value:null},uPI:{value:new THREE.Matrix4()},uP:{value:new THREE.Matrix4()},uRes:{value:new THREE.Vector2()},uR:{value:POST.R},uK:{value:POST.ao}});
+  /* 4×4 でならすとき、奥行きの違う画素は混ぜない(2026-12。tokyo-subway-simulator の post.ts の filterAO を参考:細い柱や手すりの縁に
+     周りの陰がにじまない)。奥行きの差は相対(5% で重み 1/2) */
   POST.mAOB=mat(`uniform sampler2D tA; uniform vec2 uTx; varying vec2 vUv;
-    void main(){ float s=0.; for(int i=-2;i<2;i++) for(int j=-2;j<2;j++) s+=texture2D(tA,vUv+(vec2(float(i),float(j))+0.5)*uTx).x; s/=16.; gl_FragColor=vec4(s,s,s,1.); }`,
+    void main(){ vec2 c0=texture2D(tA,vUv).xy; float s=0., ws=0.;
+      for(int i=-2;i<2;i++) for(int j=-2;j<2;j++){ vec2 q=texture2D(tA,vUv+(vec2(float(i),float(j))+0.5)*uTx).xy;
+        float dz=abs(q.y-c0.y)/max(c0.y,0.004), w=1./(1.+dz*dz*400.); s+=q.x*w; ws+=w; }
+      s/=max(ws,1e-4); gl_FragColor=vec4(s,s,s,1.); }`,
     {tA:{value:null},uTx:{value:new THREE.Vector2()}});
   POST.mBR=mat(`uniform sampler2D tC; uniform float uTh; varying vec2 vUv;
     void main(){ vec3 c=texture2D(tC,vUv).rgb; float l=max(c.r,max(c.g,c.b)); gl_FragColor=vec4(c*smoothstep(uTh,uTh+0.25,l),1.); }`,
@@ -11608,7 +11895,8 @@ const POST={on:!IS_MOBILE, ao:0.7, R:1.0, th:0.82, bloomN:0.85, bloomD:0.12, rt:
       dir=clamp(dir*rcp,vec2(-8.),vec2(8.))*uTx;
       vec3 A=0.5*(texture2D(tC,vUv+dir*(1./3.-0.5)).rgb+texture2D(tC,vUv+dir*(2./3.-0.5)).rgb);
       vec3 B=A*0.5+0.25*(texture2D(tC,vUv-dir*0.5).rgb+texture2D(tC,vUv+dir*0.5).rgb);
-      float lB=lu(B); gl_FragColor=vec4((lB<mn||lB>mx)?A:B,1.); }`,
+      float lB=lu(B), dth=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-0.5;   // ディザ(8bit の空の帯状のむらを消す)
+      gl_FragColor=vec4(((lB<mn||lB>mx)?A:B)+dth/255.,1.); }`,
     {tC:{value:null},uTx:{value:new THREE.Vector2()}});
   POST.quad=quad; POST.qs=qs; POST.qc=qc;
 })();
@@ -11618,7 +11906,7 @@ function postSize(){
   for(const k of ['rt','tAO','tAOB','bA','bB','bC','bD','cmp']) if(POST[k]){ POST[k].dispose(); POST[k]=null; }
   const T=(x,y,o)=>new THREE.WebGLRenderTarget(x,y,Object.assign({minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:false,stencilBuffer:false},o||{}));
   POST.rt=T(w,h,{type:THREE.HalfFloatType,depthBuffer:true}); POST.rt.depthTexture=new THREE.DepthTexture(w,h); POST.rt.depthTexture.type=THREE.UnsignedIntType;
-  POST.tAO=T(w>>1,h>>1); POST.tAOB=T(w>>1,h>>1);
+  POST.tAO=T(w>>1,h>>1,{type:THREE.HalfFloatType}); POST.tAOB=T(w>>1,h>>1);   // tAO の緑は奥行き(半精度)
   POST.bA=T(w>>2,h>>2,{type:THREE.HalfFloatType}); POST.bB=T(w>>2,h>>2,{type:THREE.HalfFloatType});
   POST.bC=T(w>>3,h>>3,{type:THREE.HalfFloatType}); POST.bD=T(w>>3,h>>3,{type:THREE.HalfFloatType});
   POST.cmp=T(w,h); POST.w=w; POST.h=h;

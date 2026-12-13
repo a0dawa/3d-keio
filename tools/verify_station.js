@@ -20,7 +20,8 @@ const X = require('./stub_three')(path,
   'GUIDES:GUIDES,depList:depList,pidsSetTime:pidsSetTime,' +
   'PEOPLE:(typeof PEOPLE!=="undefined"?PEOPLE:[]),scene:scene,STD:STD,POLES:(typeof POLES!=="undefined"?POLES:[]),' +
   'TURNOUTS:TURNOUTS,prjXY:prjXY,INO:INO,INO_PLAT:INO_PLAT,XR:XR,RAW:RAW,LAT0:LAT0,LON0:LON0,MLAT:MLAT,MLON:MLON,VIA_COLS:VIA_COLS,lodStruct:lodStruct,camera:camera,' +
-  'trains:trains,stepWorld:stepWorld,FLOW:FLOW,stopPosOf:stopPosOf,CAR_HALF:CAR_HALF,placeTrain:placeTrain,trainPSD:trainPSD');
+  'trains:trains,stepWorld:stepWorld,FLOW:FLOW,stopPosOf:stopPosOf,CAR_HALF:CAR_HALF,placeTrain:placeTrain,trainPSD:trainPSD,' +
+  'PSD_MARKS:(typeof PSD_MARKS!=="undefined"?PSD_MARKS:null)');
 
 /* ---- 検証側が独立に持つ寸法 -------------------------------------------- */
 const REF = {
@@ -796,6 +797,32 @@ const w = (s, n) => String(s) + ' '.repeat(Math.max(0, n -
     '向き替え ' + turn + '・その場 ' + inplace + '人(' + nW.size + '人中)');
   ok('乗り降り:行き詰まらない', stuck === 0 && nP < RW.PASS * nW.size && nK < RW.SKIP * nW.size, RW.STUCK + '秒近づかない 0・すり抜け<' + (RW.PASS * 100) + '%・点の飛ばし<' + (RW.SKIP * 100) + '%',
     '行き詰まり ' + stuck + (stEx ? '(' + stEx + ')' : '') + '・すり抜け ' + nP + '・飛ばし ' + nK + '/' + nW.size + '人');
+}
+/* ---- ホームドアの号車の板と床の案内(2026-12。京王の新型ホームドアの写真から。tokyo-subway-simulator〔MIT〕の床の案内を参考)----
+   板:開口ごとに次の戸袋の上(開口と次の開口の間に収まる)。床の線:扉の中心の両脇の2本。ホームの上(縁から 0.3m 内)・ホームドアの線から
+   0.45m 以上内・階段とエレベーターの井戸(+0.25m)に掛からない。数:板=停まる列の開口の数、床=その 6割以上(狭い所・井戸の前は描かない) */
+{
+  const MK = { WELL: 0.25, EDGE: 0.3, LINE: 0.45, FRAC: 0.6 };
+  const M = X.PSD_MARKS || [], pl = M.filter((m) => m.kind === '板'), fl = M.filter((m) => m.kind === '床');
+  let nOpen = 0; for (const r of X.PSD) if (!r.noStop) nOpen += r.open.length;
+  let bad = null;
+  for (const m of pl) if (m.s - m.w / 2 < m.lo - 0.01 || m.s + m.w / 2 > m.hi + 0.01) bad = bad || [m.st + ' 板 s=' + m.s.toFixed(1), '戸袋の外'];
+  for (const m of fl) {
+    const st = X.STA.find((q) => q.n === m.st);
+    if (Math.abs(m.a - m.line) < MK.LINE - 1e-6) bad = bad || [m.st + ' 床 s=' + m.s.toFixed(1), '線から' + Math.abs(m.a - m.line).toFixed(2)];
+    for (const e of [-m.ds, m.ds]) {
+      const s = m.s + e;
+      const on = X.PLATS.some((q) => s >= q.x0 && s <= q.x1 && [m.a, m.b].every((o) => o > q.edge(s, -1) + MK.EDGE && o < q.edge(s, 1) - MK.EDGE));
+      if (!on) bad = bad || [m.st + ' 床 s=' + s.toFixed(1), 'ホームの外'];
+      for (const w of X.STAIRS) {
+        if (w.st !== st) continue;
+        const lo = Math.min(w.o0, w.o1) - MK.WELL, hi = Math.max(w.o0, w.o1) + MK.WELL;
+        if (s > w.s0 - MK.WELL && s < w.s1 + MK.WELL && Math.max(m.a, m.b) > lo && Math.min(m.a, m.b) < hi) bad = bad || [m.st + ' 床 s=' + s.toFixed(1), w.kind + 'に掛かる'];
+      }
+    }
+  }
+  ok('ホームドアの号車の板と床の案内', X.PSD_MARKS !== null && !bad && pl.length === nOpen && fl.length >= MK.FRAC * nOpen,
+    '板=開口の数・戸袋の上/床≥' + (MK.FRAC * 100) + '%・ホームの上・井戸に掛からない', bad ? bad.join(' ') : '板 ' + pl.length + '/' + nOpen + '・床 ' + fl.length);
 }
 console.log('=== 駅の構造の検証 ===');
 console.log('');

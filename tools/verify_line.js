@@ -25,7 +25,8 @@ const X = require('./stub_three')(path,
   'ROAD_SKIP:ROAD_SKIP,PS0:PS0,PLATS:PLATS,VIA_CH:VIA_CH,' +
   'CHAINS:(typeof CHAINS!=="undefined"?CHAINS:[]),SUPS:(typeof SUPS!=="undefined"?SUPS:[]),' +
   'POLES:(typeof POLES!=="undefined"?POLES:[]),BEAMS:(typeof BEAMS!=="undefined"?BEAMS:[]),' +
-  'POLE_LAMPS:(typeof POLE_LAMPS!=="undefined"?POLE_LAMPS:[]),PSD:(typeof PSD!=="undefined"?PSD:[]),stepPSD:stepPSD');
+  'POLE_LAMPS:(typeof POLE_LAMPS!=="undefined"?POLE_LAMPS:[]),PSD:(typeof PSD!=="undefined"?PSD:[]),stepPSD:stepPSD,' +
+  'KMPOSTS:(typeof KMPOSTS!=="undefined"?KMPOSTS:null)');
 
 /* ---- 設計上の要件(検証側が独立して持つ) ---------------------------------- */
 const REQ = {
@@ -727,6 +728,34 @@ if (X.TRACKS && X.WIRES) {
   const st = X.STRUCT.filter((q) => q.s1 !== undefined && q.s1 < X.DOM.x0 - 1).length;
   ok('東端=笹塚の中心から' + EAST + 'm 東', Math.abs(e - EAST) < 1 && tr === 0 && pl === 0 && st === 0,
     '±1m・東に線路/柱/構造なし', e.toFixed(1) + 'm・線路' + tr + '・柱' + pl + '・構造' + st);
+}
+
+/* ---- 距離標(2026-12):営業キロの 100m ごと・下り線の左(南)・建築限界の外・ホームの範囲(±5m)に無い・架線柱から離す ----
+   営業キロの s は、駅の営業キロ(京王電鉄の公表。検証側の表)と駅の位置(STA)の区分線形。柱を避けて 3m までずらしてよい */
+{
+  const KM = { STA: [3.6, 4.4, 5.2, 6.1, 7.0, 7.8, 8.4, 9.1, 9.9, 11.5], SHIFT: 3.05, PLAT: 5, POLE: 0.6, H0: 0.3, H1: 2.1 };
+  const sOf = (km) => { const S = X.STA, K = KM.STA;
+    if (km <= K[0]) return S[0].x + (km - K[0]) * 1000;
+    for (let i = 0; i < K.length - 1; i++) if (km <= K[i + 1]) return S[i].x + (S[i + 1].x - S[i].x) * (km - K[i]) / (K[i + 1] - K[i]);
+    return S[9].x + (km - K[9]) * 1000; };
+  const inPlat = (s) => X.STA.some((st) => { const r = X.platRange(st); return s > r[0] - KM.PLAT && s < r[1] + KM.PLAT; });
+  const want = []; for (let k = 30; k <= 120; k++) { const s = sOf(k / 10); if (s < X.DOM.x0 + 3 || s > X.DOM.x1 - 3 || inPlat(s)) continue; want.push(k); }
+  const P = X.KMPOSTS || [];
+  let bad = null, minC = 1e9;
+  for (const k of want) if (!P.some((p) => Math.round(p.km * 10) === k)) bad = bad || [(k / 10).toFixed(1) + 'km が無い'];
+  for (const p of P) {
+    const s0 = sOf(p.km), rt = X.railY(p.s) + X.RAIL_TOP;
+    if (p.s < s0 - 0.01 || p.s > s0 + KM.SHIFT) bad = bad || [p.km + 'km s=' + p.s.toFixed(1), '営業キロの位置 ' + s0.toFixed(1)];
+    if (!(p.oIn < 0 && p.oOut < p.oIn)) bad = bad || [p.km + 'km', '南でない'];
+    if (inPlat(p.s)) bad = bad || [p.km + 'km', 'ホームの範囲'];
+    if (X.POLE_S.some((q) => Math.abs(q - p.s) < KM.POLE)) bad = bad || [p.km + 'km', '架線柱に近い'];
+    if (p.y0 < rt + KM.H0 - 1e-6 || p.y1 > rt + KM.H1) bad = bad || [p.km + 'km', '高さ'];
+    for (const t of X.TRACKS) { if (p.s < t.x0 || p.s > t.x1) continue; const c = Math.abs(t.zf(p.s) - p.oIn); minC = Math.min(minC, c);
+      if (c < CATREF.POLE_CLEAR) bad = bad || [p.km + 'km', t.id + 'から' + c.toFixed(2) + 'm']; }
+  }
+  ok('距離標', X.KMPOSTS !== null && !bad && P.length === want.length,
+    '100m ごと ' + want.length + 'か所・南・線路中心から≥' + CATREF.POLE_CLEAR + 'm・ホーム/柱を避ける',
+    bad ? bad.join(' ') : P.length + 'か所・最も近い線路まで ' + minC.toFixed(2) + 'm');
 }
 
 /* ---- 出力 ---- */
