@@ -56,6 +56,7 @@
     {"id":"platform-clocks","title":"ホームの吊り時計(両面・発車標の画像の升に文字盤・針は全部の時計で1つのインスタンス・画面の時刻から世界時間で進む)","kind":"station","portable":"A","since":"c09e222","date":"2026-12-13","detect":["clockAt","clockDraw","CLOCKS"],"verify":["⑪"],"doc":"2026-12 の利用者指示(その2","needs":["station-details"],"note":"置き場所は柱の格子と階段・EV・駅名標を避けて1ホーム1〜2か所。検証のスタブに Matrix4.set が要る"},
     {"id":"lens-quirks","title":"レンズの癖(周辺減光 cos⁴・赤と青だけの色収差・世界時間を種にした粒状・1 を超えた色を白へ寄せる肩)","kind":"render","portable":"A","since":"c09e222","date":"2026-12-13","detect":["POST.lens","POST.VIG"],"verify":["⑫"],"doc":"2026-12 の利用者指示(その2","needs":["post-fx"],"note":"樽形の歪みは細部がぼけるので外した。⑫の色の経路は lens=0 で比べる"},
     {"id":"sun-glare","title":"太陽のまぶしさ(奥行きの画像の32点で空の割合=遮りを1×1の画像へ。芯・光芒・輪・ゴースト。昼の晴れで画面の近くのときだけ+1回)","kind":"render","portable":"A","since":"c09e222","date":"2026-12-13","detect":["POST.mSV","glare()"],"verify":["⑫"],"doc":"2026-12 の利用者指示(その2","needs":["post-fx","weather"],"note":"空ドームは奥行きを書かない(depthWrite:false)ことが前提。夜(月)・曇り以上は出さない"},
+    {"id":"psd-curve-follow","title":"曲がる列のホームドア:戸を列の上の2点を結ぶ弦に置き(向きと幅も弦から)、端の柱・継ぎ目・号車の板・床の案内も列の向き(rowYaw)へ","kind":"station","portable":"A","since":"10e6e16","date":"2026-12-13","detect":["rowYaw"],"verify":["⑪"],"doc":"曲がる所のホームドア(2026-12","needs":["platform-doors","psd-new-design"],"note":"縁が曲がる所(待避線がホームの端で曲がる駅)が無い線区では効かないが害も無い。⑪は戸の向き=面する線路の向き±0.5°・両端が列の上±0.02m"},
     {"id":"keio-only-stations","title":"京王の駅の外装・車両の形式(8000・9000系)・笹塚の留置など","kind":"keio","portable":"C","since":"131e081","date":"2026-10-09","note":"移さない(取り込み先は自分の線区の資料から作る)"}
   ]
 }
