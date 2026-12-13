@@ -9747,11 +9747,15 @@ const PSD_H=1.22, PSD_T=0.24;             // 高さ(ホーム面から)・戸袋
 const PSD_BODY=0xc5c9cc, PSD_RIM=0xa9aeb3, PSD_KICK=0x4c5054, PSD_SEAM=0x8d9298, PSD_LAMP=0xd23a2a, MARK_BLUE=0x2c5fb4;
 /* 戸袋(2026-12 京王の新型ホームドアの写真に合わせた):銀灰の板(約0.95m ごとの継ぎ目)・上の縁・足元の濃い灰の帯。開口の脇の支柱の上に
    状態表示灯(赤)。以前の白い箱と藍の帯は写真に無い */
+/* 列(s→off の関数 oF)の向き:線路の中心線の向きとの差[rad]=縁のずれの傾き。列が曲がる所(待避線がホームの端で曲がる駅。端で約11°)で、
+   列に置く物(戸・戸袋の端の柱と状態灯・継ぎ目・号車の板・床の案内)をこの向きに合わせる(2026-12 利用者指摘:以前は線路の中心線の向きのままで、
+   曲がる所の戸が段違いに並んでいた) */
+function rowYaw(s,oF){ return Math.atan((oF(s+0.25)-oF(s-0.25))/0.5); }
 function psdFixed(S,a,b,off0,y,sh){
   const yp=y+1.1, oA=s=>off0+(sh?sh(s):0);
   // 面する線路に沿う:列が曲がる所(待避線がホームの端で曲がる駅)は線路に沿って掃引する(2026-10-13:分岐を駅へ寄せて曲がりが急になり、
-  // 2m の真っすぐな片の端が待避線の建築限界に入った)
-  const bend=sh&&Math.abs(sh(a)-sh(b))>0.005;
+  // 2m の真っすぐな片の端が待避線の建築限界に入った)。端の柱・状態灯・継ぎ目も列の向きに回す(2026-12)
+  const bend=sh&&Math.abs(sh(a)-sh(b))>0.005, yw=s=>bend?rowYaw(s,oA):0;
   if(bend){
     bar(S.mg,PSD_BODY,a,b,oA,PSD_T/2,yp,yp+PSD_H-0.10,{tag:'ホームドア'});
     bar(S.mg,PSD_RIM,a,b,oA,PSD_T/2+0.02,yp+PSD_H-0.10,yp+PSD_H);
@@ -9762,23 +9766,28 @@ function psdFixed(S,a,b,off0,y,sh){
     S.mg.col(PSD_BODY).box(MAT.stVC,m,off,yp,yp+PSD_H-0.10,L+ex,PSD_T,{skip:'-y',tag:'ホームドア'});
     S.mg.col(PSD_RIM).box(MAT.stVC,m,off,yp+PSD_H-0.10,yp+PSD_H,L+0.02,PSD_T+0.04,{skip:'-y'});
     S.md.col(PSD_KICK).box(MAT.stVC,m,off,yp,yp+0.10,Math.max(0.05,L-0.02),PSD_T+0.05,{skip:'-y'});
-    const k=Math.round(L/0.95);
-    for(let j=1;j<k;j++){ const sj=a1+L*j/k; S.md.col(PSD_SEAM).box(MAT.stVC,sj,oA(sj),yp+0.10,yp+PSD_H-0.10,0.014,PSD_T+0.006,{skip:'-y+y'}); }
   }
+  { const L=b-a, k=Math.round(L/0.95);             // 継ぎ目(約0.95m ごと。曲がる所も)
+    for(let j=1;j<k;j++){ const sj=a+L*j/k; S.md.col(PSD_SEAM).box(MAT.stVC,sj,oA(sj),yp+0.10,yp+PSD_H-0.10,0.014,PSD_T+0.006,{skip:'-y+y',yaw:yw(sj)}); } }
   for(const e of[a+0.05,b-0.05]){
-    S.md.col(0xc4c9cf).box(MAT.stVC,e,oA(e),yp,yp+PSD_H+0.04,0.10,PSD_T+0.08,{skip:'-y'});
-    S.md.col(PSD_LAMP).box(MAT.stVC,e,oA(e),yp+PSD_H+0.04,yp+PSD_H+0.075,0.07,0.10,{skip:'-y'});   // 状態表示灯
+    S.md.col(0xc4c9cf).box(MAT.stVC,e,oA(e),yp,yp+PSD_H+0.04,0.10,PSD_T+0.08,{skip:'-y',yaw:yw(e)});
+    S.md.col(PSD_LAMP).box(MAT.stVC,e,oA(e),yp+PSD_H+0.04,yp+PSD_H+0.075,0.07,0.10,{skip:'-y',yaw:yw(e)});   // 状態表示灯
   }
 }
 /* 号車・ドアの板と、床の乗車位置の表示(2026-12。京王の新型ホームドアの写真:戸袋のホーム側に白い板=「10両 9号車 3番ドア」と青い線、
    床に青い線と青い板。tokyo-subway-simulator の床の印を参考)。文字は描かず形と色だけ(遠くは数画素)。
    線は扉の中心の ±1.15m(扉の脇に並ぶ人 ±0.85m の外)、ホームドアの線から 0.5m より奥。階段・EV の井戸の上と狭い所には描かない */
-function hQuad(Sx,s,off,ds,doff,y,col){            // 水平の四角(s の向き ds × off の向き doff)。上向き
-  const p=(a,b)=>{const f=frame(s+a,off+b);return [f.x,y,f.z];};
-  Sx.col(col).face(MAT.stVC,[p(-ds/2,-doff/2),p(ds/2,-doff/2),p(ds/2,doff/2),p(-ds/2,doff/2)],[0,1,0]);
+/* 床の四角:列(s→off の関数 oF)の点 s から列に直角に d(+off の側が正)の所を中心に、列の向き du × 列に直角 dv。上向き。
+   四隅の (s,off) を返す(列が曲がる所では列の向きに回る=rowYaw) */
+function hQuad(Sx,s,oF,d,du,dv,y,col){
+  const k=Math.tan(rowYaw(s,oF)), c=1/Math.sqrt(1+k*k), sn=k*c, o=oF(s);
+  const q=(u,v)=>[s+u*c-(d+v)*sn, o+u*sn+(d+v)*c];
+  const Q=[q(-du/2,-dv/2),q(du/2,-dv/2),q(du/2,dv/2),q(-du/2,dv/2)];
+  Sx.col(col).face(MAT.stVC,Q.map(z=>{const f=frame(z[0],z[1]);return [f.x,y,f.z];}),[0,1,0]);
+  return Q;
 }
-function vQuad(Sx,s,off,ds,y0,y1,out,col){         // 縦の四角(s の向き ds)。out=法線の off の向き(±1)
-  const p=(a,y)=>{const f=frame(s+a,off);return [f.x,y,f.z];}, f0=frame(s,off), f1=frame(s,off+out);
+function vQuad(Sx,s,oF,ds,y0,y1,out,col){          // 縦の四角(列に沿って ds)。oF=s→off(列の面)。out=法線の off の向き(±1)
+  const p=(a,y)=>{const f=frame(s+a,oF(s+a));return [f.x,y,f.z];}, f0=frame(s,oF(s)), f1=frame(s,oF(s)+out);
   Sx.col(col).face(MAT.stVC,[p(-ds/2,y0),p(ds/2,y0),p(ds/2,y1),p(-ds/2,y1)],[f1.x-f0.x,0,f1.z-f0.z]);
 }
 function psdRoom(c,offRow){                        // ホームドアの列から向かいの縁(背面)までの距離(PLATS から)
@@ -9792,13 +9801,13 @@ function psdMarks(S,st,open,x1,off,y,sh,pf){
   const yp=y+1.1, oA=s=>off+(sh?sh(s):0), wells=STAIRS.filter(w=>w.st===st);
   for(let i=0;i<open.length;i++){
     const c=open[i], next=i+1<open.length?open[i+1]-PSD_OPEN:x1;
-    if(next-(c+PSD_OPEN)>=0.9){                    // 開口の次の戸袋のホーム側に号車の板
-      const ps=c+PSD_OPEN+0.30, po=oA(ps)+pf*(PSD_T/2+0.003), yt=yp+PSD_H-0.16;
+    if(next-(c+PSD_OPEN)>=0.9){                    // 開口の次の戸袋のホーム側に号車の板(戸袋の面に沿う)
+      const ps=c+PSD_OPEN+0.30, po=s=>oA(s)+pf*(PSD_T/2+0.003), po1=s=>po(s)+pf*0.001, yt=yp+PSD_H-0.16;
       vQuad(S.md,ps,po,0.30,yt-0.20,yt,pf,0xf2f3f0);
-      vQuad(S.md,ps,po+pf*0.001,0.26,yt-0.165,yt-0.148,pf,MARK_BLUE);
-      vQuad(S.md,ps-0.07,po+pf*0.001,0.10,yt-0.11,yt-0.05,pf,0x2a2d31);
-      vQuad(S.md,ps+0.06,po+pf*0.001,0.11,yt-0.095,yt-0.07,pf,0x55595e);
-      PSD_MARKS.push({st:st.n,kind:'板',s:ps,w:0.30,off:po,y0:yt-0.20,y1:yt,lo:c+PSD_OPEN,hi:next});
+      vQuad(S.md,ps,po1,0.26,yt-0.165,yt-0.148,pf,MARK_BLUE);
+      vQuad(S.md,ps-0.07,po1,0.10,yt-0.11,yt-0.05,pf,0x2a2d31);
+      vQuad(S.md,ps+0.06,po1,0.11,yt-0.095,yt-0.07,pf,0x55595e);
+      PSD_MARKS.push({st:st.n,kind:'板',s:ps,w:0.30,off:po(ps),y0:yt-0.20,y1:yt,lo:c+PSD_OPEN,hi:next});
     }
     const room=psdRoom(c,oA(c)), len=Math.min(1.6,room*0.45-0.55);
     if(len<0.6) continue;
@@ -9806,11 +9815,16 @@ function psdMarks(S,st,open,x1,off,y,sh,pf){
     const hit=wells.some(w=>{const lo=Math.min(w.o0,w.o1)-0.3, hi=Math.max(w.o0,w.o1)+0.3, a=oA(c)+pf*d0, b=oA(c)+pf*(d0+len);
       return c+1.3>w.s0-0.3&&c-1.3<w.s1+0.3&&Math.max(a,b)>lo&&Math.min(a,b)<hi;});
     if(hit) continue;
-    for(const e of[-1.15,1.15]) hQuad(S.md,c+e,oA(c+e)+pf*mid,0.05,len,yp+0.004,MARK_BLUE);
-    PSD_MARKS.push({st:st.n,kind:'床',s:c,ds:1.15,line:oA(c),a:oA(c)+pf*d0,b:oA(c)+pf*(d0+len),pf:pf,y:yp+0.004});
+    // 線は列に直角(列が曲がる所でも)。登録簿には線ごとの両端の (s,off) と、その s の列の位置を残す
+    const lines=[];
+    for(const e of[-1.15,1.15]){ const Q=hQuad(S.md,c+e,oA,pf*mid,0.05,len,yp+0.004,MARK_BLUE);
+      const A=[(Q[0][0]+Q[1][0])/2,(Q[0][1]+Q[1][1])/2], B=[(Q[2][0]+Q[3][0])/2,(Q[2][1]+Q[3][1])/2];
+      const n=pf>0?[A,B]:[B,A];                     // 列に近い端・遠い端
+      lines.push({sa:n[0][0],oa:n[0][1],sb:n[1][0],ob:n[1][1],ra:oA(n[0][0])}); }
+    PSD_MARKS.push({st:st.n,kind:'床',s:c,lines:lines,pf:pf,y:yp+0.004});
     if(len>=1.2){                                  // 青い板(白い帯)
-      hQuad(S.md,c,oA(c)+pf*(d0+len*0.6),0.46,0.30,yp+0.004,MARK_BLUE);
-      hQuad(S.md,c,oA(c)+pf*(d0+len*0.6),0.36,0.07,yp+0.005,0xf2f3f0);
+      hQuad(S.md,c,oA,pf*(d0+len*0.6),0.46,0.30,yp+0.004,MARK_BLUE);
+      hQuad(S.md,c,oA,pf*(d0+len*0.6),0.36,0.07,yp+0.005,0xf2f3f0);
     }
   }
 }
@@ -9876,9 +9890,12 @@ function setPSD(p,r){
   for(const c of p.open){
     for(const sg of[-1,1]){
       const s=c+sg*(PSD_OPEN/2+PSD_OPEN*r);            // 閉=開口の内側/開=戸袋へ退避
-      const q=frame(s,p.off+p.sh(s));                  // 列は面する線路に沿う(待避線がホームの端で曲がる駅)
-      _psdE.set(0,-q.a,0);_psdQ.setFromEuler(_psdE);
-      _psdV.set(q.x,p.y,q.z);
+      // 列は面する線路に沿う(待避線がホームの端で曲がる駅)。戸は列の上の両端の2点を結ぶ弦に置き、向きと幅も弦から
+      // (2026-12 利用者指摘:以前は向きが線路の中心線のままで、列が曲がる所(端で約11°)の戸が段違いに並んでいた)
+      const s0=s-PSD_OPEN/2, s1=s+PSD_OPEN/2, f0=frame(s0,p.off+p.sh(s0)), f1=frame(s1,p.off+p.sh(s1));
+      _psdE.set(0,-Math.atan2(f1.z-f0.z,f1.x-f0.x),0);_psdQ.setFromEuler(_psdE);
+      _psdV.set((f0.x+f1.x)/2,p.y,(f0.z+f1.z)/2);
+      _psdS.x=Math.hypot(f1.x-f0.x,f1.z-f0.z);
       _psdM.compose(_psdV,_psdQ,_psdS);
       p.inst.setMatrixAt(i++,_psdM);
     }

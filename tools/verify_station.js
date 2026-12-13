@@ -530,6 +530,7 @@ ok('乗務員モニターを置かない', !X.STRUCT.some((q) => q.tag === '乗�
    芦花公園の相対式ホームを2m ずつ広く(4.5→6.5m) */
 {
   const RW = { QUAD: ['明大前', '桜上水', '千歳烏山'], QUAD_W: 5.0 + 1.5 + 1.4, TIP: 226.5 - 30 - 50, TIP_TOL: 3, ROKA_W: 4.5 + 2, EDGE: [1.40, 1.60], PSD_IN: 0.12,
+    PSD_ANG: 0.5, PSD_END: 0.02,     // 曲がる所の戸:向きの差[°]・両端の列からのずれ[m](2026-12)
     SENGAWA_N: 3.4 + 5, INO_W: 3.4 + 5, INO_EDGE: 1.40 + 0.15, INO_CLEAR: 0.5, INO_FLOOR: 1.15 };   // 井の頭線:縁=車体の半幅 1.40+0.15・床はレール面+1.15(京王1000系の公表の床面高さ 1,150mm。2026-11 から)
   // ホームの幅
   let bW = null;
@@ -569,8 +570,11 @@ ok('乗務員モニターを置かない', !X.STRUCT.some((q) => q.tag === '乗�
     }
   }
   ok('待避線の側のホームの縁が線路に沿う', bE === null && nE > 0, '線路の中心から縁 ' + RW.EDGE.join('〜') + 'm(ホームの端まで)', bE || nE + '区間');
-  // ホームドアの戸(描いたインスタンス)も線路に沿う:面する線路から 縁の距離−0.12
-  let bD = null, nD = 0;
+  // ホームドアの戸(描いたインスタンス)も線路に沿う:面する線路から 縁の距離−0.12。
+  // 戸の中心だけでなく両端(中心±向き×幅/2)も測り、戸の向きを面する線路の向き(検証側で TRACKS の位置関数を2点で引いて求める)と比べる
+  // (2026-12 利用者指摘:列が曲がる所=待避線がホームの端で曲がる駅で、戸の向きが線路の中心線のままだった。中心だけ見ていたので素通りした)
+  let bD = null, nD = 0, bA = null, nA = 0, maxA = 0, maxE = 0, maxSl = 0;
+  const trackDir = (t, s) => { const a = X.frame(s - 0.25, t.zf(s - 0.25)), b = X.frame(s + 0.25, t.zf(s + 0.25)); return Math.atan2(b.z - a.z, b.x - a.x); };
   for (const r of X.PSD) {
     if (RW.QUAD.indexOf(r.st.n) < 0 || !r.inst || !r.inst.mats) continue;
     const t = X.TRACKS.filter((t) => r.st.x > t.x0 && r.st.x < t.x1).sort((a, b) => Math.abs(a.zf(r.st.x) - r.off) - Math.abs(b.zf(r.st.x) - r.off))[0];
@@ -578,9 +582,23 @@ ok('乗務員モニターを置かない', !X.STRUCT.some((q) => q.tag === '乗�
       const q = X.prjXY(M.p.x, M.p.z); if (q.s < t.x0 || q.s > t.x1) continue; nD++;
       const gap = Math.abs(t.zf(q.s) - q.off), want = (1.55 + RW.PSD_IN);   // 列は縁の 0.12m 内側
       if (Math.abs(gap - want) > 0.05 && !bD) bD = r.st.n + ' ' + r.off + ' s=' + (q.s - r.st.x).toFixed(0) + ' ' + gap.toFixed(2) + 'm';
+      if (!M.q || !M.s) { bA = bA || [r.st.n, '戸の向きが記録されない']; continue; }
+      const Q = M.q, dx = 1 - 2 * (Q.y * Q.y + Q.z * Q.z), dz = 2 * (Q.x * Q.z - Q.w * Q.y), dl = Math.hypot(dx, dz);   // 戸の幅の向き=回転した x 軸
+      const th = Math.atan2(dz / dl, dx / dl), want2 = trackDir(t, q.s), da = Math.abs(((th - want2) * 180 / Math.PI + 540) % 360 - 180);
+      const sl = Math.abs(t.zf(q.s + 0.25) - t.zf(q.s - 0.25)) / 0.5; maxSl = Math.max(maxSl, sl);
+      nA++; maxA = Math.max(maxA, da);
+      if (da > RW.PSD_ANG && !bA) bA = [r.st.n + ' ' + r.off + ' s=' + (q.s - r.st.x).toFixed(1), '戸の向き ' + da.toFixed(2) + '°(線路の傾き ' + (Math.atan(sl) * 180 / Math.PI).toFixed(1) + '°)'];
+      for (const e of [-1, 1]) {                                  // 両端も列の上(面する線路から同じ距離)
+        const h = e * M.s.x / 2, E = X.prjXY(M.p.x + dx / dl * h, M.p.z + dz / dl * h);
+        if (E.s < t.x0 || E.s > t.x1) continue;
+        const ge = Math.abs(Math.abs(t.zf(E.s) - E.off) - want); maxE = Math.max(maxE, ge);
+        if (ge > RW.PSD_END && !bA) bA = [r.st.n + ' ' + r.off + ' s=' + (E.s - r.st.x).toFixed(1), '戸の端が列から ' + ge.toFixed(3) + 'm'];
+      }
     }
   }
   ok('ホームドアの戸が線路に沿う', bD === null && nD > 0, '面する線路から ' + (1.55 + RW.PSD_IN).toFixed(2) + '±0.05m', bD || nD + '枚');
+  ok('曲がる所のホームドアの戸の向きと両端', bA === null && nA > 0 && maxSl > 0.1, '戸の向き=面する線路の向き±' + RW.PSD_ANG + '°・両端も列の上±' + RW.PSD_END + 'm(線路の傾き最大 ' + (Math.atan(maxSl) * 180 / Math.PI).toFixed(1) + '°)',
+    bA ? bA.join(' ') : nA + '枚・向きの差 最大 ' + maxA.toFixed(2) + '°・両端 最大 ' + maxE.toFixed(3) + 'm');
   /* 井の頭線のホーム(2026-10-27 実際の線路の位置に):縁は面する線路(RAW.rail の tr の実際の線路。検証側の曲線 tools/xcurve.js)から
      車体の半幅+0.15m、幅 8.4m、上面は車両の床の 0.1m 以内。高架の柱は線路からホームの背面+擁壁(0.5m)より外 */
   const XI = require('./xcurve')(X, X.RAW.rail.ino, 'cross'), IP = X.INO_PLAT, railTop = X.XR.RAILY + X.XR.RAILH / 2;
@@ -823,17 +841,20 @@ const w = (s, n) => String(s) + ' '.repeat(Math.max(0, n -
   let nOpen = 0; for (const r of X.PSD) if (!r.noStop) nOpen += r.open.length;
   let bad = null;
   for (const m of pl) if (m.s - m.w / 2 < m.lo - 0.01 || m.s + m.w / 2 > m.hi + 0.01) bad = bad || [m.st + ' 板 s=' + m.s.toFixed(1), '戸袋の外'];
+  // 床の線は線ごとの両端の (s,off)(列が曲がる所では列に直角=斜め)。両端ともホームの上・列から 0.45m 以上・井戸に掛からない
   for (const m of fl) {
     const st = X.STA.find((q) => q.n === m.st);
-    if (Math.abs(m.a - m.line) < MK.LINE - 1e-6) bad = bad || [m.st + ' 床 s=' + m.s.toFixed(1), '線から' + Math.abs(m.a - m.line).toFixed(2)];
-    for (const e of [-m.ds, m.ds]) {
-      const s = m.s + e;
-      const on = X.PLATS.some((q) => s >= q.x0 && s <= q.x1 && [m.a, m.b].every((o) => o > q.edge(s, -1) + MK.EDGE && o < q.edge(s, 1) - MK.EDGE));
-      if (!on) bad = bad || [m.st + ' 床 s=' + s.toFixed(1), 'ホームの外'];
+    if (!m.lines || m.lines.length !== 2) { bad = bad || [m.st + ' 床 s=' + m.s.toFixed(1), '線の登録なし']; continue; }
+    for (const L of m.lines) {
+      if (Math.abs(L.oa - L.ra) < MK.LINE - 1e-6) bad = bad || [m.st + ' 床 s=' + L.sa.toFixed(1), '線から' + Math.abs(L.oa - L.ra).toFixed(2)];
+      for (const [s, o] of [[L.sa, L.oa], [L.sb, L.ob]]) {
+        const on = X.PLATS.some((q) => s >= q.x0 && s <= q.x1 && o > q.edge(s, -1) + MK.EDGE && o < q.edge(s, 1) - MK.EDGE);
+        if (!on) bad = bad || [m.st + ' 床 s=' + s.toFixed(1), 'ホームの外'];
+      }
       for (const w of X.STAIRS) {
         if (w.st !== st) continue;
         const lo = Math.min(w.o0, w.o1) - MK.WELL, hi = Math.max(w.o0, w.o1) + MK.WELL;
-        if (s > w.s0 - MK.WELL && s < w.s1 + MK.WELL && Math.max(m.a, m.b) > lo && Math.min(m.a, m.b) < hi) bad = bad || [m.st + ' 床 s=' + s.toFixed(1), w.kind + 'に掛かる'];
+        if (Math.max(L.sa, L.sb) > w.s0 - MK.WELL && Math.min(L.sa, L.sb) < w.s1 + MK.WELL && Math.max(L.oa, L.ob) > lo && Math.min(L.oa, L.ob) < hi) bad = bad || [m.st + ' 床 s=' + L.sa.toFixed(1), w.kind + 'に掛かる'];
       }
     }
   }
