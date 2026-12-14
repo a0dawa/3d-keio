@@ -21,7 +21,7 @@ const X = require('./stub_three')(path,
   'PEOPLE:(typeof PEOPLE!=="undefined"?PEOPLE:[]),scene:scene,STD:STD,POLES:(typeof POLES!=="undefined"?POLES:[]),' +
   'TURNOUTS:TURNOUTS,prjXY:prjXY,INO:INO,INO_PLAT:INO_PLAT,XR:XR,RAW:RAW,LAT0:LAT0,LON0:LON0,MLAT:MLAT,MLON:MLON,VIA_COLS:VIA_COLS,lodStruct:lodStruct,camera:camera,' +
   'trains:trains,stepWorld:stepWorld,FLOW:FLOW,stopPosOf:stopPosOf,CAR_HALF:CAR_HALF,placeTrain:placeTrain,trainPSD:trainPSD,' +
-  'PSD_MARKS:(typeof PSD_MARKS!=="undefined"?PSD_MARKS:null),' +
+  'PSD_MARKS:(typeof PSD_MARKS!=="undefined"?PSD_MARKS:null),setPSD:setPSD,' +
   'SIGN_NUMS:(typeof SIGN_NUMS!=="undefined"?SIGN_NUMS:null),CLOCKS:(typeof CLOCKS!=="undefined"?CLOCKS:null),' +
   'CLOCK:(typeof CLOCK!=="undefined"?CLOCK:null),clockDraw:(typeof clockDraw!=="undefined"?clockDraw:null)');
 
@@ -527,9 +527,11 @@ ok('乗務員モニターを置かない', !X.STRUCT.some((q) => q.tag === '乗�
      (分岐の先端は駅の中心から 226.5m だった→196.5m)。待避線はホームの端で曲がり、ホームの縁とホームドアの列は線路に沿う
    ・仙川の上りホーム(北の単式。3.4m)と井の頭線のホーム(3.4m)を5m 広く(8.4m)。高架の柱は井の頭線のホームと擁壁に立たない
    2026-10-13 利用者指示:2面4線の本線と待避線の間を 11m に(以前 9.6m。ホームは 6.5+1.4=7.9m)、分岐をさらに駅へ50m 寄せる(196.5→146.5m)。
-   芦花公園の相対式ホームを2m ずつ広く(4.5→6.5m) */
+   芦花公園の相対式ホームを2m ずつ広く(4.5→6.5m)。
+   2026-12 利用者指示「明大前と千歳烏山駅の本線と副本線の分岐地点を駅の中心から25m離して(緩やかに)」:この2駅は 146.5→171.5m(桜上水はそのまま) */
 {
-  const RW = { QUAD: ['明大前', '桜上水', '千歳烏山'], QUAD_W: 5.0 + 1.5 + 1.4, TIP: 226.5 - 30 - 50, TIP_TOL: 3, ROKA_W: 4.5 + 2, EDGE: [1.40, 1.60], PSD_IN: 0.12,
+  const TIP0 = 226.5 - 30 - 50;
+  const RW = { QUAD: ['明大前', '桜上水', '千歳烏山'], QUAD_W: 5.0 + 1.5 + 1.4, TIP: { '明大前': TIP0 + 25, '桜上水': TIP0, '千歳烏山': TIP0 + 25 }, TIP_TOL: 3, ROKA_W: 4.5 + 2, EDGE: [1.40, 1.60], PSD_IN: 0.12,
     PSD_ANG: 0.5, PSD_END: 0.02,     // 曲がる所の戸:向きの差[°]・両端の列からのずれ[m](2026-12)
     SENGAWA_N: 3.4 + 5, INO_W: 3.4 + 5, INO_EDGE: 1.40 + 0.15, INO_CLEAR: 0.5, INO_FLOOR: 1.15 };   // 井の頭線:縁=車体の半幅 1.40+0.15・床はレール面+1.15(京王1000系の公表の床面高さ 1,150mm。2026-11 から)
   // ホームの幅
@@ -548,10 +550,10 @@ ok('乗務員モニターを置かない', !X.STRUCT.some((q) => q.tag === '乗�
   for (const n of RW.QUAD) {
     const st = X.STA.find((z) => z.n === n);
     for (const T of X.TURNOUTS.filter((T) => /^本線/.test(T.A.id) && /副本線/.test(T.B.id) && Math.abs(T.s - st.x) < 400)) {
-      nT++; if (Math.abs(Math.abs(T.s - st.x) - RW.TIP) > RW.TIP_TOL && !bT) bT = n + ' ' + (T.s - st.x).toFixed(1) + 'm';
+      nT++; if (Math.abs(Math.abs(T.s - st.x) - RW.TIP[n]) > RW.TIP_TOL && !bT) bT = n + ' ' + (T.s - st.x).toFixed(1) + 'm';
     }
   }
-  ok('待避線の分岐の位置', bT === null && nT === 12, '駅の中心から ' + RW.TIP + '±' + RW.TIP_TOL + 'm(12組)', bT || nT + '組');
+  ok('待避線の分岐の位置', bT === null && nT === 12, '駅の中心から ' + RW.QUAD.map((n) => n + ' ' + RW.TIP[n]).join('・') + '±' + RW.TIP_TOL + 'm(12組)', bT || nT + '組');
   // 待避線の側の縁が線路に沿う(描いたホームの面=登録簿 'ホーム' の区間)
   let bE = null, nE = 0;
   for (const n of RW.QUAD) {
@@ -860,6 +862,47 @@ const w = (s, n) => String(s) + ' '.repeat(Math.max(0, n -
   }
   ok('ホームドアの号車の板と床の案内', X.PSD_MARKS !== null && !bad && pl.length === nOpen && fl.length >= MK.FRAC * nOpen,
     '板=開口の数・戸袋の上/床≥' + (MK.FRAC * 100) + '%・ホームの上・井戸に掛からない', bad ? bad.join(' ') : '板 ' + pl.length + '/' + nOpen + '・床 ' + fl.length);
+}
+/* ---- ホームドアの開口の幅(2026-12 利用者指示「ホームドアの開口部は、もっと広いはず。検索した写真から寸法を測り、適用して」)----
+   基準は reference/psd/README.md:京王電鉄の発表(2023-10-20)の笹塚4番線の新型ホームドアの写真で、戸袋の前面の角を扉の間隔 4.7m の繰り返しに
+   1次元の射影で当てて測った戸袋と戸袋の間 2.5〜2.9m(モデルの値は読まない)。描いた戸袋(登録簿 STRUCT の 'ホームドア')の開口の両脇の端の間を測り、
+   閉じた戸(インスタンス)が開口を埋めること(外の端=戸袋の端・内の端=開口の中心)、開いた戸が開口の外へ退いて隣の開口までの戸袋の中に収まることを見る */
+{
+  const PW = [2.5, 2.9], TOL = 0.05;    // TOL:戸の端は描いた位置を prjXY で s へ戻す(線形の曲がる所で中心から 11m の列は 0.03m ほどずれる)
+  const boxes = X.STRUCT.filter((b) => b.tag === 'ホームドア');
+  let bad = null, n = 0, wmin = 9, wmax = 0;
+  const leafEnds = (M) => {                       // 戸の両端の s(中心±向き×幅/2)
+    const Q = M.q, dx = 1 - 2 * (Q.y * Q.y + Q.z * Q.z), dz = 2 * (Q.x * Q.z - Q.w * Q.y), dl = Math.hypot(dx, dz), h = M.s.x / 2;
+    const a = X.prjXY(M.p.x - dx / dl * h, M.p.z - dz / dl * h).s, b = X.prjXY(M.p.x + dx / dl * h, M.p.z + dz / dl * h).s;
+    return [Math.min(a, b), Math.max(a, b)];
+  };
+  for (const r of X.PSD) {
+    if (!r.inst || !r.inst.mats) { bad = bad || [r.st.n, '戸のインスタンスが記録されない']; continue; }
+    const mine = boxes.filter((b) => { const s = (b.s0 + b.s1) / 2, o = r.off + (r.sh ? r.sh(s) : 0); return o > b.o0 - 0.05 && o < b.o1 + 0.05 && s > r.open[0] - 8 && s < r.open[r.open.length - 1] + 8; });
+    const r0 = r.r;
+    const E = [];
+    for (const st of [0, 1]) { X.setPSD(r, st); E.push(r.inst.mats.slice(0, r.open.length * 2).map(leafEnds)); }
+    X.setPSD(r, r0 < 0 ? 0 : r0);
+    // 開口ごとの両脇の戸袋の端 LO[k]・HI[k](開口の中心より手前で終わる戸袋の最も先の端・先で始まる戸袋の最も手前の端)
+    const LO = r.open.map((c) => mine.reduce((m, b) => (b.s1 <= c + 0.01 ? Math.max(m, b.s1) : m), -1e9));
+    const HI = r.open.map((c) => mine.reduce((m, b) => (b.s0 >= c - 0.01 ? Math.min(m, b.s0) : m), 1e9));
+    r.open.forEach((c, k) => {
+      const lo = LO[k], hi = HI[k], w = hi - lo; n++; wmin = Math.min(wmin, w); wmax = Math.max(wmax, w);
+      const at = r.st.n + ' ' + r.off.toFixed(2) + ' s=' + (c - r.st.x).toFixed(1);
+      if ((w < PW[0] || w > PW[1]) && !bad) { bad = [at, '開口 ' + w.toFixed(2) + 'm']; return; }
+      for (const [j, sg] of [[0, -1], [1, 1]]) {
+        const [a0, a1] = E[0][2 * k + j], [b0, b1] = E[1][2 * k + j];
+        // 閉:内の端=開口の中心・外の端=戸袋の端
+        const inner = sg < 0 ? a1 : a0, outer = sg < 0 ? a0 : a1;
+        if ((Math.abs(inner - c) > TOL || Math.abs(outer - (sg < 0 ? lo : hi)) > TOL) && !bad)
+          bad = [at, '閉じた戸 ' + a0.toFixed(2) + '〜' + a1.toFixed(2) + '(開口 ' + lo.toFixed(2) + '〜' + hi.toFixed(2) + ')'];
+        // 開:開口の外で、隣の開口までの戸袋の中(端の開口の外側は列の端まで)
+        const inOk = sg < 0 ? (b1 <= lo + TOL && b0 >= (k > 0 ? HI[k - 1] : -1e9) - TOL) : (b0 >= hi - TOL && b1 <= (k + 1 < r.open.length ? LO[k + 1] : 1e9) + TOL);
+        if (!inOk && !bad) bad = [at, '開いた戸 ' + b0.toFixed(2) + '〜' + b1.toFixed(2) + '(開口 ' + lo.toFixed(2) + '〜' + hi.toFixed(2) + ')'];
+      }
+    });
+  }
+  ok('ホームドアの開口の幅(写真の実測)', bad === null && n > 0, '戸袋の間 ' + PW.join('〜') + 'm・閉じた戸が開口を埋め・開いた戸は戸袋の中', bad ? bad.join(' ') : n + 'か所・' + wmin.toFixed(2) + '〜' + wmax.toFixed(2) + 'm');
 }
 /* ---- 駅ナンバリングとホームの時計(2026-12 利用者指示) ----
    番号は検証側の表(京王線の記号 KO。公表の番号)。時計は1ホームに1か所以上・ホームの上・下端がホーム面+2.2m 以上・階段と EV の上でない・

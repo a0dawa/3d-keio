@@ -67,3 +67,4 @@ three.js は MIT License で、このリポジトリには含めず cdnjs から
 - 沿線のデータの作り直し:`reference/plateau/README.md`
 - 千歳烏山駅前広場南側地区(再開発の計画)の読み方と値:`reference/karasuyama/README.md`
 - 明大前駅前広場と補助第154号線(都市計画)の読み方と値:`reference/meidaimae/README.md`
+- ホームドアの開口の幅(京王電鉄の発表の写真からの測り方と結果):`reference/psd/README.md`

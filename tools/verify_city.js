@@ -1948,12 +1948,17 @@ if (KARA_DATA) {
         if (u < -1e-7 || w < -1e-7 || u + w > 1 + 1e-7) continue; const h = p[1] + u * (q[1] - p[1]) + w * (r[1] - p[1]) - X.terH(x, z); if (y === null || h > y) y = h; }
       return y; };
     const cls = (h) => h === null ? '無' : Math.abs(h - 0.12) < 0.01 ? '車' : (Math.abs(h - 0.27) < 0.01 || Math.abs(h - 0.29) < 0.01) ? '舗' : '?' + h.toFixed(2);
-    // 基準点
-    { let nR = 0, nP = 0; const bad = [], W = (p) => KR.toXY(X, p);
-      for (const p of KR.REF_ROAD) { const [x, z] = W(p), c = cls(topAt(x, z)); if (c === '車') nR++; else bad.push('車道の点 (' + x.toFixed(1) + ',' + z.toFixed(1) + ')=' + c); }
-      for (const p of KR.REF_PAVE) { const [x, z] = W(p), c = cls(topAt(x, z)); if (c === '舗') nP++; else bad.push('舗装の点 (' + x.toFixed(1) + ',' + z.toFixed(1) + ')=' + c); }
+    // 基準点。桁(モデルの構造物。帯 S と同じく deckHalf から)の下になった点は数えない:2026-12 に千歳烏山の待避線の分岐を 25m 外へ出し
+    // (利用者指示)、s 約6088〜6191 で桁の南の縁が最大 約2m 南へ出た。基準点は以前の桁の縁で切った計画の範囲から取ったので、線路沿いの道の
+    // 北の縁の数点が桁の下に入る(上限 UNDER 点)
+    { let nR = 0, nP = 0, nU = 0; const bad = [], W = (p) => KR.toXY(X, p), UNDER = 15;
+      const under = (x, z) => { const q = X.prjXY(x, z); return q.off > -X.deckHalf(q.s, -1); };
+      for (const p of KR.REF_ROAD) { const [x, z] = W(p); if (under(x, z)) { nU++; continue; } const c = cls(topAt(x, z)); if (c === '車') nR++; else bad.push('車道の点 (' + x.toFixed(1) + ',' + z.toFixed(1) + ')=' + c); }
+      for (const p of KR.REF_PAVE) { const [x, z] = W(p); if (under(x, z)) { nU++; continue; } const c = cls(topAt(x, z)); if (c === '舗') nP++; else bad.push('舗装の点 (' + x.toFixed(1) + ',' + z.toFixed(1) + ')=' + c); }
+      if (nU > UNDER) bad.push('桁の下の基準点 ' + nU + ' > ' + UNDER);
       ok('計画の区域:p.20 の車道と舗装', mesh !== null && bad.length === 0 && KR.REF_ROAD.length > 300 && KR.REF_PAVE.length > 150,
-        'p.20 の元の画素から取った基準点(kara_ref.js)の真上の面が同じ分類(車道 +0.12/舗装 +0.27・植え込み +0.29)', bad.length ? bad.slice(0, 3).join(' ') + ' ほか 計' + bad.length + '点' : '車道 ' + nR + '点・舗装 ' + nP + '点'); }
+        'p.20 の元の画素から取った基準点(kara_ref.js)の真上の面が同じ分類(車道 +0.12/舗装 +0.27・植え込み +0.29)・桁の下の点は ' + UNDER + ' 点まで除く',
+        bad.length ? bad.slice(0, 3).join(' ') + ' ほか 計' + bad.length + '点' : '車道 ' + nR + '点・舗装 ' + nP + '点(桁の下 ' + nU + '点)'); }
     // 木
     { const T2 = T.filter((t) => t.kind === '広場'); let n = 0, worst = 0;
       for (const p of KR.REF_TREES) { const [x, z] = KR.toXY(X, p); let d = 1e9; for (const t of T2) d = Math.min(d, Math.hypot(t.x - x, t.z - z)); worst = Math.max(worst, d); if (d <= 0.5) n++; }

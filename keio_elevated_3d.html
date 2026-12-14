@@ -704,6 +704,11 @@ const BUMPS=[{c:STA[0].x,a:8.1,h:260,t:180},{c:STA[1].x,a:3.05},{c:STA[5].x,a:3.
    11m に(9.6→11.0。待避線 ±11.6→±13.0、ホームは 7.9m)、分岐を駅へさらに50m 寄せた(h+t 198→148。分岐の先端は駅の中心から約147m)。
    振り分けの最も急な所は半径 約109m(t²/6a)。ホームの端(±105)は振り分けの途中なので、待避線の側の縁はそこで曲がって狭くなる */
 const LOOP={a:11.0,h:63,t:85};
+/* 2026-12 利用者指示「明大前と千歳烏山駅の本線と副本線の分岐地点を駅の中心から25m離して(緩やかに)」:この2駅は振り分けを 25m 長く
+   (t 85→110。h はそのまま)。分岐の先端は駅の中心から 約147→約172m、振り分けの最も急な所は半径 約109→約183m、ホームの端(±105)の
+   待避線の寄りは 5.4→3.6m(端のホームの幅 約2.5→約4.3m)。桜上水(留置線の YARD_A・YARD_GAP も)は LOOP のまま */
+const LOOP_STA={'明大前':{a:11.0,h:63,t:110},'千歳烏山':{a:11.0,h:63,t:110}};
+const loopOf=st=>LOOP_STA[st.n]||LOOP;
 function mainOff(x){let o=2.0;for(const b of BUMPS)o+=b.a*plateau(x,b.c,b.h||112,b.t||160);return o;}
 // --- ホームの範囲と外縁(桁幅の算出と停止位置の双方が参照する) ---
 const PLAT_HALF=105, STOP_BACK=3;         // ホーム長210m(半長105m)
@@ -737,7 +742,7 @@ function platOuter(x){                     // その地点のホーム外縁(駅
 }
 function outerOff(x,sg){   // その地点で最も外側にある軌道中心のオフセット。sg=+1:北/-1:南の側だけ(省けば両側の大きい方)
   let o=mainOff(x);
-  for(const c of[STA[2].x,STA[4].x,STA[8].x])o=Math.max(o,2.0+LOOP.a*plateau(x,c,LOOP.h,LOOP.t));   // 2面4線副本線
+  for(const st of[STA[2],STA[4],STA[8]]){const L=loopOf(st);o=Math.max(o,2.0+L.a*plateau(x,st.x,L.h,L.t));}   // 2面4線副本線(駅ごとの振り分け)
   o=Math.max(o,2.0+2.55*plateau(x,STA[6].x,118,150));                                       // 八幡山停車線
   // 桜上水留置線:線路のある範囲だけ13.3m、外側は90mで擦り付ける(桁幅を急変させない)
   const yard=(a,b)=>plateau(x,(a+b)/2,(b-a)/2+2,90);
@@ -790,7 +795,7 @@ function cutHit(px,pz,r){
 }
 /* 掘割を渡る物(床版)の登録簿。aS〜bS=南の擁壁の上・aN〜bN=北の擁壁の上で渡る s の範囲、bot=下端。
    道路橋(PLATEAU の道路の橋梁。4章)・橋上駅舎(7章。CONC_AT)・西端の覆い。擁壁の上のフェンスはここで切り、
-   架線柱はこの下に立てない(poleOffDecks) */
+   架線柱はこの下に立てない(layPoles が縁を避け、下の支持点は床版から吊る) */
 const CUT_DECKS=[];
 const DECK_BOT=-0.70;                        // 道路橋・覆いの床版の下端(き電ちょう架線=レール面+5.9m より 0.3m 以上上)
 // 曲率[1/m]:曲線部では架線柱スパンを詰める(直線50m / 曲線25m)
@@ -798,8 +803,7 @@ function curvAt(x){
   const i=clamp(Math.round((x-CTS0)/10),1,CT.a.length-1);
   return Math.abs(CT.a[i]-CT.a[i-1])/10;
 }
-function poleStep(x){return (curvAt(x)>1/1200)?25:50;}   // 半径1200m以下は25mスパン
-// 区間[r0,r1]に立つ架線柱のs座標配列。架線の吊り点もこれに一致させる(柱の真下=吊り点)。
+function poleStep(x){return (curvAt(x)>1/1200)?25:50;}   // 半径1200m以下は25mスパン(layPoles の曲線の判定)
 // 架線の高さ(レール面=車両の原点から)。柱の高さもここから決めるので、両者がずれない。
 const WIRE_CAT=5.90;   // き電ちょう架線(支持点での高さ)
 const WIRE_TRO=4.95;   // トロリ線(接触線)。パンタのすり板の上面と同じ
@@ -835,18 +839,8 @@ for(const st of STA) if(st.t==='gnd'){
 }
 CUT_DECKS.push({kind:'覆い',aS:CUT_END-20,bS:CUT_END,aN:CUT_END-20,bN:CUT_END,bot:DECK_BOT,top:0.10});
 /* 掘割を渡る物の下には架線柱を立てない(柱の頂部とビームはレール面+7.4m=地表の上へ出る)。その下の支持点は大屋根と
-   同じく床版の下面から吊る(6b章 cutDeckRoof)。床版の端から 2m 以内の支持点は床版の下(全幅で覆う所)へ寄せる
-   (柱が床版の縁に接して立たないように)。寄せた先が隣と 12m 以内なら抜く。4章(道路橋が分かった後)と6章(refinePoles の後)で呼ぶ */
-function poleOffDecks(){
-  for(let i=0;i<POLE_S.length;i++){
-    const s=POLE_S[i]; if(s<DECK_END) continue;
-    const D=CUT_DECKS.find(d=>s>Math.min(d.aS,d.aN)-2&&s<Math.max(d.bS,d.bN)+2); if(!D) continue;
-    const lo=Math.max(D.aS,D.aN)+0.3, hi=Math.min(D.bS,D.bN)-0.3;
-    POLE_S[i]=lo<=hi?clamp(s,lo,hi):(lo+hi)/2;
-  }
-  POLE_S.sort((p,q)=>p-q);
-  for(let i=POLE_S.length-1;i>0;i--) if(POLE_S[i]>DECK_END&&POLE_S[i]-POLE_S[i-1]<12) POLE_S.splice(i,1);
-}
+   同じく床版の下面から吊る(6b章 cutDeckRoof)。支持点が床版の縁に来ない(柱が縁に接して立たない)ように、架線柱の格子の起点を
+   選ぶ(layPoles) */
 /* 公表デザイン(2019.5.30)の7駅は大屋根+側面の外装(7章)。既存駅(笹塚・八幡山・仙川)は片持ちの上屋。
    大屋根の下には架線柱を建てず、架線は屋根の梁から可動ブラケットで吊る(6b章 buildCatenary)。
    架線の吊り点(POLE_S)は変えない(柱の真下=梁の真下)。 */
@@ -869,14 +863,49 @@ const KOUKU=[
 // 柱の建植・架線の吊り点・ブラケットは、すべてこの配列だけを見る。
 // 以前は場所ごとに柱の位置を求め直しており、副本線や留置線では吊り点が
 // 柱の真下から外れていた。出所を1つに固定してそれを起こらなくする。
-const POLE_S=(function(){
-  const out=[];
-  const add=(r0,r1)=>{for(let x=r0+22;x<r1-8;x+=poleStep(x))out.push(x);};
-  add(DOM.x0,PS0);
-  for(const K of KOUKU)add(K.s0,K.s1);
-  for(let x=DECK_END+15;x<DOM.x1-8;x+=poleStep(x))out.push(x);
-  return out.sort((a,b)=>a-b);
-})();
+/* 2026-12 利用者指示「架線柱が近すぎる場所がある。基本は50m、カーブや分岐器付近は25mにして。それ以外のもっと狭い間隔は無し」:
+   支持点は全線で1つの 25m の格子(起点 POLE_GRID.a)の上だけ。格子の1つおき(50m ごと。偶奇 POLE_GRID.par は掘割を渡る床版の下に来る点が
+   多い方=幅 36m の橋上駅舎・西端の覆い・道路橋の1本の下は床版から吊る。逆の偶奇では床版の下に支持点が1つも無い)が基本で、曲線(本線の半径 1200m 以下=poleStep・
+   どれかの線路が 50m の柱間の弦から 0.15m 以上膨らむ)と分岐器の付近(先端の 10m 手前から2本の線路が 2m 離れる所の 10m 先まで)の
+   柱間だけ中ほどの奇数番を足す(6章 refinePoles。それより詰めない)。以前は工区ごとに起点を変え(工区の継ぎ目で 30〜66m)、分岐の S 字には
+   中点を4回まで足し(12.5m・6m)、掘割の床版の縁からずらしていたので、8〜14m の柱間が約50か所あった。
+   格子の起点は、大屋根の端(屋根の内へ 1m=梁を置けない・外へ 1.5m=柱が屋根の妻に接する)と掘割を渡る床版の縁(斜めの縁の間・外へ 1m・
+   内へ 0.3m)に格子の点が来ない所から、最も離れる所を選ぶ(床版が分かる4章で layPoles。床版・大屋根の下の点は床版・屋根の梁から吊る) */
+const POLE_S=[];
+const POLE_GRID={step:25, a:0, par:0, margin:0, ng:[], ROOF_IN:1.0, ROOF_OUT:1.5, DECK_OUT:1.0, DECK_IN:0.3};
+function layPoles(){
+  const G=POLE_GRID.step, lo=DOM.x0+2, hi=DOM.x1-2, PG=POLE_GRID, NG0=[];
+  for(const st of STA) if(BIGROOF(st)) for(const sg of[-1,1]){
+    const e=st.x+sg*STA_ROOF_HALF, i=e-sg*PG.ROOF_IN, o=e+sg*PG.ROOF_OUT; NG0.push([Math.min(i,o),Math.max(i,o)]);
+  }
+  for(const d of CUT_DECKS){
+    const a0=Math.min(d.aS,d.aN), a1=Math.max(d.aS,d.aN), b0=Math.min(d.bS,d.bN), b1=Math.max(d.bS,d.bN);
+    if(a1+PG.DECK_IN<b0-PG.DECK_IN){ NG0.push([a0-PG.DECK_OUT,a1+PG.DECK_IN]); NG0.push([b0-PG.DECK_IN,b1+PG.DECK_OUT]); }
+    else NG0.push([a0-PG.DECK_OUT,b1+PG.DECK_OUT]);
+  }
+  const NG=NG0.map(r=>[Math.max(r[0],lo),Math.min(r[1],hi)]).filter(r=>r[1]>r[0]);   // 格子の点を置く範囲の外の区間は見ない
+  const marginOf=a=>{               // 格子の点と置かない区間の最も近い距離(区間の中に点があれば負)の最小
+    let m=1e9;
+    for(const [p,q] of NG){
+      const g0=a+G*Math.floor((p-a)/G), g1=g0+G;
+      m=Math.min(m, g1<=q ? -Math.min(g1-p,q-g1) : Math.min(p-g0,g1-q));
+    }
+    return m;
+  };
+  let bestA=0, best=-1e9;
+  for(let i=0;i<G*20;i++){ const a=i/20, m=marginOf(a); if(m>best+1e-9){best=m;bestA=a;} }
+  POLE_GRID.a=bestA; POLE_GRID.margin=best; POLE_GRID.ng=NG;
+  const under=[0,0];                // 偶奇ごとの床版の下(縁の内へ DECK_IN)の格子の点の数
+  for(const d of CUT_DECKS){ const p=Math.max(d.aS,d.aN)+PG.DECK_IN, q=Math.min(d.bS,d.bN)-PG.DECK_IN;
+    for(let k=Math.ceil((p-bestA)/G);bestA+k*G<q;k++) if(bestA+k*G>=lo&&bestA+k*G<=hi) under[k&1]++; }
+  POLE_GRID.par=under[1]>under[0]?1:0;
+  POLE_S.length=0;
+  for(let k=Math.ceil((lo-bestA)/G);bestA+k*G<=hi;k++){
+    const s=bestA+k*G;
+    let curve=false; for(let u=-G;u<=G;u+=5) if(poleStep(s+u)<50){curve=true;break;}   // 奇数番:その 50m の柱間が曲線(本線)
+    if((k&1)===POLE_GRID.par||curve) POLE_S.push(s);
+  }
+}
 
 //@@PART 14
 /* ============ 3. シーン基盤・材質・テクスチャ・工区グループ ============ */
@@ -1695,6 +1724,16 @@ const KARA=(function(){
     K.aEdges=EA;
     K.sd=(x,z)=>{ let d=1e9; for(const [a,b] of E){ const dx=b[0]-a[0], dz=b[1]-a[1], L2=dx*dx+dz*dz, u=L2?clamp(((x-a[0])*dx+(z-a[1])*dz)/L2,0,1):0; d=Math.min(d,Math.hypot(x-a[0]-dx*u,z-a[1]-dz*u)); }
       return K.holes.some(P=>polyDist(P,x,z)<0)?-d:d; }; }
+  /* 図の形(舗装・植え込み)は作ったときの桁の縁(計画の範囲)で切ってある。桁が広がった所(2026-12 千歳烏山の待避線の分岐を 25m 外へ=
+     s 約6088〜6191 で桁の南の縁が最大 約2m 南へ)では、桁の下に入る頂点を帯の北の縁(5m ごとの桁の縁の弦=K.strip と同じ)の 3cm 内へ寄せる */
+  { const edge=s=>{ const f=frame(s,-deckHalf(s,-1)); return [f.x,f.z]; };
+    const pull=P=>P.map(p=>{ const q=prjXY(p[0],p[1]);
+      const s0=5*Math.floor(q.s/5), a=edge(s0), b=edge(s0+5), dx=b[0]-a[0], dz=b[1]-a[1], L=Math.hypot(dx,dz)||1;
+      let nx=-dz/L, nz=dx/L; const f0=frame(q.s,0), f1=frame(q.s,-1); if(nx*(f1.x-f0.x)+nz*(f1.z-f0.z)<0){ nx=-nx; nz=-nz; }   // 南(桁の外)向き
+      const d=(p[0]-a[0])*nx+(p[1]-a[1])*nz;                       // 弦から南へ(負=桁の下)
+      if(d>=0.03||!K.strip.some(Q=>polyDist(Q,p[0],p[1])<3.0)) return p;
+      return [p[0]+(0.03-d)*nx,p[1]+(0.03-d)*nz]; });
+    K.paveRaw=K.paveRaw.map(pull); K.lawnRaw=K.lawnRaw.map(pull); }
   K.pave=K.paveRaw.map(K.smooth).map(ccwP); K.lawn=K.lawnRaw.map(K.smooth).map(ccwP);   // 輪郭をなめらかに(上。範囲の縁ができてから)
   K.bld=[];
   // 駅前広場の車道:計画の範囲(区域・線路沿いの帯)で、216 の帯・舗装・植え込み・再開発ビルの外から m 以上(10e章の車と灯りの置き場)
@@ -2731,7 +2770,7 @@ if(PLL){
     }
   }
 }
-poleOffDecks();             // 掘割を渡る物(道路橋・橋上駅舎・覆い)の下に架線柱を立てない(床版から吊る)
+layPoles();                 // 架線柱の 25m 格子(掘割を渡る物=道路橋・橋上駅舎・覆いの縁と大屋根の端を避けて起点を選ぶ。床版の下は床版から吊る)
 // 幹線(線路と並走:甲州街道・旧甲州街道・首都高4号)。実データがあるときは描かない
 if(!PLL){
 strip(DOM.x0-300,DOM.x1+300,60,x=>[x,.12,145],x=>[x,.12,171],MAT.roadMajor);      // 甲州街道
@@ -2866,10 +2905,11 @@ function parSect(s,sg){
       for(const sg of[-1,1])
         C.mg.col(cc(0xbcc1c6)).loft(VD,s0,s1,s=>{const o=sg*(deckHalf(s,sg)-VIA.BEAM_IN),yT=railY(s)-DECK_DROP,bt=viaBot(s);
           return [[o-VIA.BW/2,yT-VIA.SLAB],[o-VIA.BW/2,bt],[o+VIA.BW/2,bt],[o+VIA.BW/2,yT-VIA.SLAB]];},{side:1,tag:'縦梁'});
-      // ケーブルトラフ(高欄の内側。蓋の目地は近くだけ)
+      // ケーブルトラフ(高欄の内側。蓋の目地は近くだけ)。高欄と同じ 1cm の精度で掃引する(既定の 2cm だと桁の幅の擦り付けで高欄との間が
+      // 3cm 近く空き、蓋の上に立てるキロポストが蓋の外へ出た)
       for(const sg of[-1,1])
         C.md.col(cc(0xb7bbc0)).loft(VD,s0,s1,s=>{const E=deckHalf(s,sg),yT=railY(s)-DECK_DROP,i=E-VIA.PAR_T;
-          return [[sg*(i-0.46),yT],[sg*(i-0.46),yT+0.26],[sg*i,yT+0.26]];},{side:sg>0?-1:1,tag:'ケーブルトラフ'});
+          return [[sg*(i-0.46),yT],[sg*(i-0.46),yT+0.26],[sg*i,yT+0.26]];},{side:sg>0?-1:1,tol:0.01,tag:'ケーブルトラフ'});
     }
   }
   // 柱と横梁:10m間隔。高架下に道路・鉄道・河川・駅舎がある位置には立てない(ROAD_SKIP)
@@ -2921,7 +2961,7 @@ function parSect(s,sg){
      道路橋 … PLATEAU の道路の橋梁で掘割を渡るもの(4章で登録)。床版の下面・上面・側面と高欄。上面の道路は4章の面
      西端   … 区間の端は覆い(道路橋と同じ床版)の下で終え、妻壁で閉じる(その先は描かない。列車は覆いの下で消える)
    地表には掘割の穴を開け(4章 groundMesh)、地表の道路・緑地の面は掘割の中を除く(4章 cutTris)。架線柱は渡る物の下に
-   立てない(poleOffDecks)。部品は高架橋と同じ 240m の区画(VIA_CH)の結合ジオメトリに積む */
+   立てない(layPoles・床版から吊る)。部品は高架橋と同じ 240m の区画(VIA_CH)の結合ジオメトリに積む */
 const CUT_FENCE=[];       // フェンスの区間 [s0,s1,sg](検証用)
 // 金網:向こうが透ける暗い緑の面(両面)。影は落とさない(applyShadows の flat。viaFlush の後で印を付ける)
 const MAT_FENCE=M(0xffffff,{vertexColors:true,transparent:true,opacity:0.32,side:THREE.DoubleSide,depthWrite:false});
@@ -3054,9 +3094,9 @@ const zDown=x=>-mainOff(x), zUp=x=>mainOff(x);       // 本線(八幡山では�
 // c=中心 / a,h,t=6章の敷設式と同じ振れ量・一定半長・緩和長(片方だけ変えないこと)
 const DIVERT=[
   {c:STA[6].x, a:2.55, h:118, t:150},   // 八幡山:ホーム横の停車線(内側)
-  {c:STA[2].x, a:LOOP.a, h:LOOP.h, t:LOOP.t},   // 明大前:待避線(外側)
-  {c:STA[4].x, a:LOOP.a, h:LOOP.h, t:LOOP.t},   // 桜上水:待避線
-  {c:STA[8].x, a:LOOP.a, h:LOOP.h, t:LOOP.t},   // 千歳烏山:待避線
+  {c:STA[2].x, ...loopOf(STA[2])},   // 明大前:待避線(外側)。振り分けは駅ごと(loopOf)
+  {c:STA[4].x, ...loopOf(STA[4])},   // 桜上水:待避線
+  {c:STA[8].x, ...loopOf(STA[8])},   // 千歳烏山:待避線
 ];
 /* 停車列車が実際に走る位置。振り分け区間では"線路そのものの式"を返す
    (重み付き平均で近似すると軌道から浮くので、線路の存在する範囲は完全に置き換える)。
@@ -3095,9 +3135,10 @@ layTrack('本線下り-西',DECK_END,DOM.x1,zDown);layTrack('本線上り-西',D
 // ※範囲を縮めると分岐の見え方が崩れるため、従来どおり±300mで敷設する。
 const LOOP_HALF=300;      // 副本線の敷設範囲[m]
 const HACHI_HALF=300;     // 八幡山停車線の敷設範囲[m]
-for(const cx of[X(5.2),X(7.0),X(9.9)]){
+for(const st of[STA[2],STA[4],STA[8]]){
+  const cx=st.x, L=loopOf(st);
   const K=(cx<KOUKU[1].s1)?KOUKU[1]:(cx<KOUKU[3].s1)?KOUKU[3]:KOUKU[6];
-  const zf=sgn=>x=>sgn*(2.0+LOOP.a*plateau(x,cx,LOOP.h,LOOP.t));   // 分岐部を短く(遷移170m→110m)。分岐は駅へ30m 寄せた(LOOP)
+  const zf=sgn=>x=>sgn*(2.0+L.a*plateau(x,cx,L.h,L.t));   // 振り分けは駅ごと(loopOf。明大前・千歳烏山は 2026-12 に 25m 長く)
   CUR=K.VGa;layTrack('副本線南-'+K.no,cx-LOOP_HALF,cx+LOOP_HALF,zf(-1));
   CUR=K.VGn;layTrack('副本線北-'+K.no,cx-LOOP_HALF,cx+LOOP_HALF,zf(1));
 }
@@ -3120,14 +3161,21 @@ layTrack('留置線外側',   YARD_E,YARD_W,()=>YARD_B);
   const c0=STA[0].x;
   layTrack('笹塚留置線南',DOM.x0+8,c0+355,()=>-2);
   layTrack('笹塚留置線北',DOM.x0+8,c0+355,()=>2);
-  // 両渡り×3。5次スムーズステップ(加加速度連続)の最も滑らかなS字
+  // 本線⇔留置線の両渡り×2 は5次スムーズステップ(加加速度連続)の最も滑らかなS字、留置線間のシーサスは分岐の曲線+直線
   const s5=t=>{t=clamp(t,0,1);return t*t*t*(t*(t*6-15)+10);};
   let n=0;
   const xo=(s0,s1,o1,o2)=>layTrack('笹塚渡り'+(++n),s0,s1,x=>o1+(o2-o1)*s5((x-s0)/(s1-s0)));
   // 本線⇔留置線は100m(以前は110m。西側の留置線に10両=199.5m を置くため、分岐の先から車止めまでを約205m にした)
   xo(c0+52,c0+152,10.1,2);  xo(c0+52,c0+152,2,10.1);   // 北本線⇔北留置線(100m)
   xo(c0+52,c0+152,-10.1,-2);xo(c0+52,c0+152,-2,-10.1); // 南本線⇔南留置線(100m)
-  xo(c0+72,c0+122,2,-2);    xo(c0+72,c0+122,-2,2);     // 留置線間(50m)
+  /* 留置線間のシーサス:分岐の曲線(半径 275m・傾き 1/10 まで=10番)+直線+曲線、全長 67.5m・中心 c0+102.5。
+     2026-12 利用者指示「架線柱は基本 50m・曲線や分岐器の付近は 25m・それより狭い間隔は無し」で作り直した(以前は 50m の S字=半径 約108m で、
+     柱間 25m ではトロリ線が線路から 0.6m 外れた)。先端は本線⇔留置線の分岐のかかとから 3.8m・2.8m 離れる */
+  const arcXo=(c,o1,o2)=>{ const R=275, N=10, L1=R/N, y1=L1*L1/(2*R), D=Math.abs(o2-o1), Ls=(D-2*y1)*N, T=2*L1+Ls, s0=c-T/2, sg=Math.sign(o2-o1);
+    layTrack('笹塚渡り'+(++n),s0,s0+T,x=>{ const u=x-s0; let y;
+      if(u<=0) y=0; else if(u<=L1) y=u*u/(2*R); else if(u<=L1+Ls) y=y1+(u-L1)/N; else if(u<T){ const v=T-u; y=D-v*v/(2*R); } else y=D;
+      return o1+sg*y; }); };
+  arcXo(c0+102.5,2,-2); arcXo(c0+102.5,-2,2);              // 留置線間(シーサス)
 }
 /* 分岐する線(副本線・停車線・留置線・渡り線)が本線と同じ位置に重ねて敷かれている所を落とす。
    重なったままだと同じ場所に線路と架線が二重にでき(「不要な線」)、分岐器の位置も決まらない。
@@ -3149,9 +3197,10 @@ function trimTracks(){
   }
 }
 trimTracks();
-/* 線路が柱間の弦から大きく外れる所(分岐器・本線の振り分けのS字)に架線柱を足す。
+/* 線路が柱間の弦から大きく外れる所(分岐器・本線の振り分けのS字)と分岐器の付近に架線柱を足す。
    架線は柱間で直線なので、そのままではトロリ線がパンタの集電範囲を出る。実物も分岐器の付近は
-   柱が密。足した柱の位置も POLE_S に入るので、架線の吊り点・大屋根の梁が一緒に追従する。 */
+   柱が密。足した柱の位置も POLE_S に入るので、架線の吊り点・大屋根の梁が一緒に追従する。
+   2026-12 から足すのは 50m の柱間の中ほどの格子の点だけ(25m より詰めない。layPoles) */
 function trackBulge(t,a,b){          // 線路 t の a〜b が、両端を結ぶ弦から外れる量(符号付き:+off側が正)
   const fa=frame(a,t.zf(a)), fb=frame(b,t.zf(b));
   let m=0;
@@ -3162,25 +3211,30 @@ function trackBulge(t,a,b){          // 線路 t の a〜b が、両端を結ぶ
   }
   return m;
 }
+const POLE_TURN=[];        // 分岐器の付近(柱を 25m にする s の範囲 [lo,hi]。検証用)
 (function refinePoles(){
-  for(let it=0;it<4;it++){
-    const add=[];
-    for(let i=0;i<POLE_S.length-1;i++){
-      const a=POLE_S[i], b=POLE_S[i+1];
-      if(b-a<16) continue;
-      for(const t of TRACKS){
-        const a2=Math.max(a,t.x0), b2=Math.min(b,t.x1);
-        if(b2-a2<8||Math.abs(trackBulge(t,a2,b2))<=0.15) continue;
-        let m=(a2+b2)/2; if(m-a<8||b-m<8) m=(a+b)/2;
-        // 大屋根の端の ±2m には置かない(屋根から吊るか柱を立てるかが端で曖昧になる)。屋根の外へ出す
-        for(const st of STA){ const d=m-st.x; if(BIGROOF(st)&&Math.abs(Math.abs(d)-STA_ROOF_HALF)<2) m=st.x+Math.sign(d)*(STA_ROOF_HALF+2); }
-        add.push(m); break;
-      }
-    }
-    if(!add.length) break;
-    POLE_S.push.apply(POLE_S,add); POLE_S.sort((p,q)=>p-q);
+  const G=POLE_GRID.step;
+  // 分岐器:B の端が A の上にある所(6a章 trackTopo と同じ見つけ方)。先端の 10m 手前から、2本が 2m 離れる所の 10m 先まで
+  for(const B of TRACKS) for(const end of[0,1]){
+    const e=end?B.x1:B.x0, f=end?-1:1;
+    const A=TRACKS.find(A=>A!==B&&e>A.x0+1&&e<A.x1-1&&Math.abs(A.zf(e)-B.zf(e))<0.02);
+    if(!A) continue;
+    let s=e; while(f*(s-e)<120&&s>=B.x0&&s<=B.x1&&Math.abs(B.zf(s)-A.zf(s))<2.0) s+=f*0.5;
+    POLE_TURN.push([Math.min(e-10*f,s+10*f),Math.max(e-10*f,s+10*f)]);
   }
-  poleOffDecks();          // 足した支持点も掘割を渡る物の縁には立てない
+  const add=[];
+  for(let i=0;i<POLE_S.length-1;i++){
+    const a=POLE_S[i], b=POLE_S[i+1];
+    if(b-a<2*G-0.5) continue;                                     // 50m の柱間だけ
+    let need=POLE_TURN.some(z=>z[1]>a&&z[0]<b);
+    for(const t of TRACKS){
+      if(need) break;
+      const a2=Math.max(a,t.x0), b2=Math.min(b,t.x1);
+      if(b2-a2>=8&&Math.abs(trackBulge(t,a2,b2))>0.15) need=true;
+    }
+    if(need) add.push((a+b)/2);
+  }
+  POLE_S.push.apply(POLE_S,add); POLE_S.sort((p,q)=>p-q);
 })();
 //@@PART 46
 /* ============ 6a. 軌道:道床・まくらぎ・締結装置・レール・分岐器(2026-10 作り込み) ============
@@ -4915,7 +4969,7 @@ for(const s of STA){
   const lampY=big?y+STD.RAIL0-0.06:y+STD.CAN0-0.08;
   const lifts=[];                    // 井戸とエレベーター(柱・ベンチを避ける)
   /* 地上駅は橋上駅舎へ上がる。yF=その床の上面:地上の駅は架線柱・ビームより上(レール面+7.6m が床の下端)、
-     掘割の駅(仙川)はほぼ地表の高さ(床の下端=道床+CONC_CUT。下の架線柱は poleOffDecks が外へずらす)。
+     掘割の駅(仙川)はほぼ地表の高さ(床の下端=道床+CONC_CUT。下の支持点は床版=駅舎の床から吊る)。
      駅舎と階段は pq(ホームの中ほど+CONC_AT)を中心に置く */
   const up=(s.t==='gnd'), cutSta=floorY(c0)<-1, yF=cutSta?y+CONC_CUT+0.34:y+RAIL_TOP+7.6+0.34, pq=up?concMid(s):pm;
   const TRK_ST=staTracks(s,pm);                     // 番線(南から1,2,…)。階段口の案内と発車標が使う
@@ -5317,40 +5371,84 @@ buildCatenary();   // 6b章:架線
 // 高架橋・軌道・架線の区画(5章・6a章・6b章)を Mesh にする
 viaFlush();
 scene.traverse(o=>{if(o.isMesh&&o.material===MAT_FENCE) o.userData.flat=true;});   // 掘割の金網は影を受けるだけ
-/* ---- 距離標(2026-12。tokyo-subway-simulator〔MIT〕の way.ts の距離標を参考に、京王線の営業キロで)----
-   100m ごと(営業キロ。駅の営業キロ KMA から X() で s へ)に、下り線の左=南の高欄(掘割は擁壁)の内面から線路の側へ出した小さな板。
-   板は線路に直角(両面。前面展望で正面に見える)、白地に黒の数字:100m は百の位の数字・1km ごとは km の数字と下の太い帯(推定の意匠)。
-   ホームの範囲(±5m)には置かず、架線柱の 0.9m 内は 1m ずらす。全部で1つの Mesh(画像の中の升を UV で引く)。登録簿 KMPOSTS */
+/* ---- キロポスト(距離標)。2026-12 利用者指示「キロポストを設置して」で作り直した ----
+   以前(2026-12 の初め。tokyo-subway-simulator〔MIT〕の way.ts の距離標を参考にした)は 100m ごとに高欄の内面へ小さな板(0.2×0.3m・
+   レール面+0.35m)を付けていたが、小さく低くて前面展望でもほとんど見えなかった。今は営業キロ(駅の営業キロ KMA から X() で s へ)の
+   100m ごとに、下り線の左=南の高欄(掘割は擁壁)の内側へ白い角柱を立てる:
+     1km ごと(km標)   … 0.20m 角・上端はレール面+1.15m。km の数字(2桁は上下に積む)
+     500m ごと(半km標) … 0.17m 角・上端 +0.85m。縦の分数「1/2」
+     100m ごと(百m標)  … 0.15m 角・上端 +0.55m。百の位の数字1つ
+   字は線路に沿う向きの前後2面(前面展望で正面に見える)に黒、線路の側の面と上面は白(壁の側の面は描かない)。高架はケーブルトラフの蓋の上、
+   掘割は底から立てる。形・大きさ・字の書き方は日本の鉄道の一般的な距離標(白い角柱に黒の字。1km・500m・100m の3種)からの推定
+   (京王線の実物の写真と寸法は見つからなかった)。駅の中も南の線路が高欄(擁壁)に沿う駅(島式・2面4線・笹塚・八幡山・仙川)は同じく立てる。
+   南がホームの駅(相対式の下高井戸・芦花公園)はホームの範囲の外へ 5m までは柱を置かない。柱は営業キロの位置から ±5m の内で、置けない所と
+   架線柱の 0.9m 内を避けた最も近い所(0・+1・−1・…・+5・−5m の順)。±5m の内に置けない所(南のホームの中ほど)は、そのホームの縁の
+   張出しの前面(線路の側)に白い板(0.36×0.16m。字は横書き)を貼る(縁の下の退避空間の壁は張出しに隠れて運転台から見えない)。
+   全部で1つの Mesh(画像の中の升を UV で引く)。登録簿 KMPOSTS(⑥) */
 const KMPOSTS=[];
-quietRand(()=>{ const cw=48, ch=64, cv=document.createElement('canvas'); cv.width=512; cv.height=128; const c=cv.getContext('2d');
-  const cell=(i,r,txt,km)=>{ const x=i*cw, y=r*ch;
-    c.fillStyle='#f3f2ec'; c.fillRect(x,y,cw,ch); c.strokeStyle='#161616'; c.lineWidth=3; c.strokeRect(x+2.5,y+2.5,cw-5,ch-5);
-    c.fillStyle='#141414'; c.textAlign='center'; c.textBaseline='middle';
-    c.font='bold '+(txt.length>1?26:38)+'px sans-serif'; c.fillText(txt,x+cw/2,y+(km?ch*0.40:ch*0.52));
-    if(km) c.fillRect(x+8,y+ch*0.70,cw-16,7); };
-  for(let d=0;d<10;d++) cell(d,0,String(d),false);
-  for(let k=3;k<=12;k++) cell(k-3,1,String(k),true);
+const KMP={km:{w:0.20,top:1.15,txt:1.00}, half:{w:0.17,top:0.85,txt:0.72}, m100:{w:0.15,top:0.55,txt:0.42}};   // 幅[m]・上端(レール面から)・字の升の高さ[m]
+quietRand(()=>{
+  const CW=32, H0=160, AW=512, AH=512, cv=document.createElement('canvas'); cv.width=AW; cv.height=AH; const c=cv.getContext('2d');
+  c.fillStyle='#f3f2ec'; c.fillRect(0,0,AW,AH);
+  // 升(幅 32px=柱の幅):1段目=km(3〜12km を 0〜9 列・高さ 160px)と半km(10 列・136px)、2段目(160px から)=百m の数字(1〜9 を 1〜9 列・90px)。
+  // 縦横の縮尺は柱ごとにそろえる(字が伸びない)。白は 15 列の1段目の中ほど
+  const cellH=t=>Math.round(CW*KMP[t].txt/KMP[t].w);
+  const glyph=(ch,x,y,size,sy)=>{ c.save(); c.translate(x,y); c.scale(1,sy); c.font='bold '+size+'px sans-serif'; c.textAlign='center'; c.textBaseline='middle'; c.fillText(ch,0,0); c.restore(); };
+  c.fillStyle='#141414';
+  for(let km=3;km<=12;km++){ const x=(km-3)*CW+CW/2, d=String(km), h=cellH('km');
+    if(d.length===1) glyph(d,x,h*0.24,30,1.7); else { glyph(d[0],x,h*0.20,30,1.6); glyph(d[1],x,h*0.50,30,1.6); } }
+  { const x=10*CW+CW/2, h=cellH('half'); glyph('1',x,h*0.22,28,1.5); c.fillRect(x-10,Math.round(h*0.44)-2,20,4); glyph('2',x,h*0.66,28,1.5); }
+  for(let d=1;d<=9;d++) glyph(String(d),d*CW+CW/2,H0+cellH('m100')*0.42,30,1.5);
+  // 縁の板の升(64×28px=0.36×0.16m。256px から 8 列ずつ):0〜9=km(3〜12)・10=「1/2」・11〜19=百m の数字(1〜9)
+  const PW=64, PH=28, PY=256, pcell=i=>[(i%8)*PW, PY+Math.floor(i/8)*PH];
+  const plateTxt=(i,t,sz)=>{ const q=pcell(i); c.fillStyle='#f3f2ec'; c.fillRect(q[0],q[1],PW,PH); c.strokeStyle='#161616'; c.lineWidth=2; c.strokeRect(q[0]+2,q[1]+2,PW-4,PH-4);
+    c.fillStyle='#141414'; c.font='bold '+sz+'px sans-serif'; c.textAlign='center'; c.textBaseline='middle'; c.fillText(t,q[0]+PW/2,q[1]+PH/2+1); };
+  for(let km=3;km<=12;km++) plateTxt(km-3,String(km),22);
+  plateTxt(10,'1/2',18);
+  for(let d=1;d<=9;d++) plateTxt(10+d,String(d),22);
   const mat=M(0xffffff,{map:canvasTex(cv)}), P=[], N=[], UV=[], I=[];
+  const WU=(15*CW+CW/2)/AW, WV=1-(H0/2)/AH;                         // 白の升
   const quad=(Q,n,u0,u1,v0,v1)=>{ const b=P.length/3, e1=[Q[1][0]-Q[0][0],Q[1][1]-Q[0][1],Q[1][2]-Q[0][2]], e2=[Q[3][0]-Q[0][0],Q[3][1]-Q[0][1],Q[3][2]-Q[0][2]];
-    const cz=e1[1]*e2[2]-e1[2]*e2[1], cx=e1[2]*e2[0]-e1[0]*e2[2], cy=e1[0]*e2[1]-e1[1]*e2[0], f=cz*n[0]+cx*n[1]+cy*n[2]>=0;
+    const nx=e1[1]*e2[2]-e1[2]*e2[1], ny=e1[2]*e2[0]-e1[0]*e2[2], nz=e1[0]*e2[1]-e1[1]*e2[0], f=nx*n[0]+ny*n[1]+nz*n[2]>=0;
     for(const q of Q){ P.push(q[0],q[1],q[2]); N.push(n[0],n[1],n[2]); }
     UV.push(u0,v0, u1,v0, u1,v1, u0,v1);
     if(f) I.push(b,b+1,b+2, b,b+2,b+3); else I.push(b,b+2,b+1, b,b+3,b+2); };
-  const inPlat=x=>STA.some(st=>{const r=platRange(st); return x>r[0]-5&&x<r[1]+5;});
+  const white=(Q,n)=>quad(Q,n,WU,WU,WV,WV);
+  // 南の高欄の内側が線路でなくホームの駅(南のホームの縁が南の端の線路より南)は、ホームの範囲の外へ 5m までは置かない
+  const southPlat=STA.filter(st=>{ const c=st.x, T=TRACKS.filter(t=>c>=t.x0&&c<=t.x1).map(t=>t.zf(c));
+    return T.length>0&&PLATS.some(P=>c>=P.x0&&c<=P.x1&&P.edge(c,-1)<Math.min(...T)); }).map(st=>platRange(st));
+  const blocked=x=>southPlat.some(r=>x>r[0]-5&&x<r[1]+5);
+  const lipPlate=(k,xk,ty,txt)=>{                 // 南のホームの縁の張出しの前面に板
+    const T=TRACKS.filter(t=>xk>=t.x0&&xk<=t.x1).map(t=>t.zf(xk));
+    const Pl=T.length?PLATS.find(P=>xk>=P.x0&&xk<=P.x1&&P.edge(xk,-1)<Math.min(...T)):null;   // 南の端の線路より南のホーム
+    if(!Pl) return;
+    const x=Math.min(Math.max(xk,Pl.x0+0.4),Pl.x1-0.4), o=Pl.edge(x,1)+0.004, yt=Pl.y+STD.PLAT, y0=yt-0.17, y1=yt-0.01;
+    const i=ty==='km'?k/10-3:(ty==='half'?10:10+k%10), q=pcell(i), u0=(q[0]+0.5)/AW, u1=(q[0]+PW-0.5)/AW, v1=1-(q[1]+0.5)/AH, v0=1-(q[1]+PH-0.5)/AH;
+    const a=frame(x-0.18,o), b=frame(x+0.18,o), f0=frame(x,0), fN=frame(x,1), nl=Math.hypot(fN.x-f0.x,fN.z-f0.z), n=[(fN.x-f0.x)/nl,0,(fN.z-f0.z)/nl];
+    quad([[a.x,y0,a.z],[b.x,y0,b.z],[b.x,y1,b.z],[a.x,y1,a.z]],n,u0,u1,v0,v1);   // 北(線路)を向く。左=東(s の小さい側)
+    KMPOSTS.push({km:k/10,s:x,kind:ty,txt:txt,w:0.36,off:o,oIn:o,oOut:o-0.004,y0:y0,y1:y1,on:'ホームの縁'});
+  };
   for(let k=30;k<=120;k++){
-    let x=X(k/10); if(x<DOM.x0+3||x>DOM.x1-3||inPlat(x)) continue;
-    for(let t=0;t<3&&POLE_S.some(q=>Math.abs(q-x)<0.9);t++) x+=1.0;
-    const sg=-1, wall=(x<DECK_END?deckHalf(x,sg):cutHalf(x,sg))-0.24, oOut=-(wall-0.005), oIn=-(wall-0.20);
-    const y0=railY(x)+RAIL_TOP+0.35, y1=y0+0.30, km=(k%10===0);
-    const col=km?(k/10-3):(k%10), row=km?1:0, u0=col*cw/512, u1=(col+1)*cw/512, v0=1-(row+1)*ch/128, v1=1-row*ch/128;
-    const fa=frame(x-0.5,0), fb=frame(x+0.5,0), T=[fb.x-fa.x,0,fb.z-fa.z], tl=Math.hypot(T[0],T[2]); T[0]/=tl; T[2]/=tl;   // T=s の増える向き(西)
-    for(const [ds,dir] of [[-0.01,-1],[0.01,1]]){
-      const A=frame(x+ds,oOut), B=frame(x+ds,oIn), n=[T[0]*dir,0,T[2]*dir];
-      // 東を向く面(下りの運転台から):左=高欄の側。西を向く面(上り):左=線路の側
-      const L=dir<0?A:B, R=dir<0?B:A;
-      quad([[L.x,y0,L.z],[R.x,y0,R.z],[R.x,y1,R.z],[L.x,y1,L.z]],n,u0,u1,v0,v1);
+    const xk=X(k/10); let x=null;
+    const ty=k%10===0?'km':(k%10===5?'half':'m100'), D=KMP[ty], txt=ty==='km'?String(k/10):(ty==='half'?'1/2':String(k%10));
+    if(xk<DOM.x0+3||xk>DOM.x1-3) continue;
+    for(const d of[0,1,-1,2,-2,3,-3,4,-4,5,-5]){ const q=xk+d; if(q<DOM.x0+3||q>DOM.x1-3||blocked(q)||POLE_S.some(z=>Math.abs(z-q)<0.9)) continue; x=q; break; }
+    if(x===null){ lipPlate(k,xk,ty,txt); continue; }
+    const via=x<DECK_END, wall=via?deckHalf(x,-1)-VIA.PAR_T:cutHalf(x,-1)-CUT_W.T;   // 南の高欄・擁壁の内面(線路の中心から)
+    const oS=-(wall-0.005), oN=oS+D.w, rt=railY(x)+RAIL_TOP, y0=via?yTop(x)+0.26:floorY(x), y1=rt+D.top, yt=y1-D.txt;
+    const sA=x-D.w/2, sB=x+D.w/2, p=(s,o,y)=>{const f=frame(s,o); return [f.x,y,f.z];};
+    const f0=frame(x,0), fT=frame(x+1,0), fN=frame(x,1), T=[fT.x-f0.x,0,fT.z-f0.z], Nn=[fN.x-f0.x,0,fN.z-f0.z];
+    const tl=Math.hypot(T[0],T[2]), nl=Math.hypot(Nn[0],Nn[2]); T[0]/=tl; T[2]/=tl; Nn[0]/=nl; Nn[2]/=nl;   // T=s の増える向き(西)・Nn=北
+    const col=ty==='km'?k/10-3:(ty==='half'?10:k%10), u0=(col*CW+0.5)/AW, u1=((col+1)*CW-0.5)/AW;
+    const vt=ty==='m100'?1-H0/AH:1, vb=vt-cellH(ty)/AH;
+    // 字の面:西を向く面(上りの運転台から。左=北=線路の側)・東を向く面(下りの運転台から。左=南=壁の側)。字の升の下は白
+    for(const [s,n,L,R] of [[sB,T,oN,oS],[sA,[-T[0],0,-T[2]],oS,oN]]){
+      quad([p(s,L,yt),p(s,R,yt),p(s,R,y1),p(s,L,y1)],n,u0,u1,vb,vt);
+      if(yt>y0+0.01) white([p(s,L,y0),p(s,R,y0),p(s,R,yt),p(s,L,yt)],n);
     }
-    KMPOSTS.push({km:k/10,s:x,off:(oOut+oIn)/2,oIn:oIn,oOut:oOut,y0:y0,y1:y1,big:km});
+    white([p(sB,oN,y0),p(sA,oN,y0),p(sA,oN,y1),p(sB,oN,y1)],Nn);                 // 線路の側の面
+    white([p(sA,oS,y1),p(sB,oS,y1),p(sB,oN,y1),p(sA,oN,y1)],[0,1,0]);            // 上面
+    KMPOSTS.push({km:k/10,s:x,kind:ty,txt:txt,w:D.w,off:(oS+oN)/2,oIn:oN,oOut:oS,y0:y0,y1:y1,yt:yt,on:via?'ケーブルトラフ':'掘割の底'});
   }
   const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));
   g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(UV,2)); g.setIndex(I);
@@ -9716,17 +9814,18 @@ const G_PSD_LEAF=new THREE.BoxGeometry(1,1.22,.07);
    戸は列ごとに1つのインスタンスなので、ガラスは画像の透過(alphaMap)で描く(別の Mesh にすると列ごとに描画が1回増える)。
    箱の端と上下の面はガラスの列を写さないよう、画像の枠の所だけを貼る */
 const PSD_LEAF_CV=(function(){
-  const cv=document.createElement('canvas'); cv.width=64; cv.height=96; const c=cv.getContext('2d');
-  c.fillStyle='#8c1f45'; c.fillRect(0,0,64,96);                     // 枠(下 26%・上 8%・左右 9%)
-  c.fillStyle='#2a1b20'; c.fillRect(5,7,54,65);                      // ガラスの縁のゴム
+  // 幅 96px=戸の幅 1.35m(PSD_OPEN。2026-12 に開口を 2.70m へ広げたとき 64px から。左右の枠 6px=約 0.08m を以前の太さ 0.075m に近く保つ)
+  const cv=document.createElement('canvas'); cv.width=96; cv.height=96; const c=cv.getContext('2d');
+  c.fillStyle='#8c1f45'; c.fillRect(0,0,96,96);                     // 枠(下 26%・上 8%・左右 約 0.08m)
+  c.fillStyle='#2a1b20'; c.fillRect(5,7,86,65);                      // ガラスの縁のゴム
   const g=c.createLinearGradient(0,8,0,70); g.addColorStop(0,'#e3ecf1'); g.addColorStop(1,'#b9c7d0');
-  c.fillStyle=g; c.fillRect(6,8,52,63);                              // ガラス(空と周りを映す明るい灰青)
-  c.fillStyle='#a8325a'; c.fillRect(0,72,64,2);                      // 腰の段
+  c.fillStyle=g; c.fillRect(6,8,84,63);                              // ガラス(空と周りを映す明るい灰青)
+  c.fillStyle='#a8325a'; c.fillRect(0,72,96,2);                      // 腰の段
   return cv;
 })();
 const PSD_LEAF_AL=quietRand(function(){
-  const cv=document.createElement('canvas'); cv.width=64; cv.height=96; const c=cv.getContext('2d');
-  c.fillStyle='#ffffff'; c.fillRect(0,0,64,96); c.fillStyle='#4a4a4a'; c.fillRect(6,8,52,63);   // ガラスは約3割の不透明
+  const cv=document.createElement('canvas'); cv.width=96; cv.height=96; const c=cv.getContext('2d');
+  c.fillStyle='#ffffff'; c.fillRect(0,0,96,96); c.fillStyle='#4a4a4a'; c.fillRect(6,8,84,63);   // ガラスは約3割の不透明
   return canvasTex(cv);                          // alphaMap は色空間の変換を受けない(緑の値をそのまま使う)
 });
 // 材質は以前の戸の材質(M(0xdfe2e5))と同じく乱数を使い、画像だけ quietRand の中で作る(乱数の並びを以前と同じに)
@@ -9738,7 +9837,11 @@ MAT.psdLeaf=M(0xffffff,Object.assign(quietRand(()=>({map:canvasTex(PSD_LEAF_CV),
   uv.needsUpdate=true;
 })();
 const MAT_PSDL=MAT.psdLeaf;
-const PSD_OPEN=0.80;                      // 開口の半幅[m](開口1.60m)
+/* 開口の半幅[m](開口 2.70m)。2026-12 利用者指示「ホームドアの開口部は、もっと広いはず。検索した写真から寸法を測り、適用して」:京王電鉄の発表
+   (2023-10-20)の笹塚4番線の新型ホームドアの写真で、戸袋の前面の角6点を扉の間隔 4.7m の繰り返しに1次元の射影で当てて測った戸袋と戸袋の間
+   2.5〜2.9m(最もよく合う当て方で 2.73m。reference/psd/README.md)。以前は 1.60m(一般的な 2.0m より狭い推定)。戸は開口の半分の幅で、
+   開くと隣の戸袋の中へ入る(戸袋は車内の扉の間で 2.0m・車端で 3.2m。両側の戸が戸袋の中で重なる) */
+const PSD_OPEN=1.35;
 /* 開口と開口の間の固定部(戸袋)。扉はこの中へ引き込まれる。
    駅ごとの結合ジオメトリ(STG)へ積む:1個ずつ Mesh にすると1列あたり約250回の描画になり、
    ホームドアだけで運転モードの描画の7割を占めていた(2026-10 実測 5,400回/画)。

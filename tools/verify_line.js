@@ -26,7 +26,7 @@ const X = require('./stub_three')(path,
   'CHAINS:(typeof CHAINS!=="undefined"?CHAINS:[]),SUPS:(typeof SUPS!=="undefined"?SUPS:[]),' +
   'POLES:(typeof POLES!=="undefined"?POLES:[]),BEAMS:(typeof BEAMS!=="undefined"?BEAMS:[]),' +
   'POLE_LAMPS:(typeof POLE_LAMPS!=="undefined"?POLE_LAMPS:[]),PSD:(typeof PSD!=="undefined"?PSD:[]),stepPSD:stepPSD,' +
-  'KMPOSTS:(typeof KMPOSTS!=="undefined"?KMPOSTS:null)');
+  'KMPOSTS:(typeof KMPOSTS!=="undefined"?KMPOSTS:null),floorY:floorY,scene:scene');
 
 /* ---- 設計上の要件(検証側が独立して持つ) ---------------------------------- */
 const REQ = {
@@ -730,32 +730,131 @@ if (X.TRACKS && X.WIRES) {
     '±1m・東に線路/柱/構造なし', e.toFixed(1) + 'm・線路' + tr + '・柱' + pl + '・構造' + st);
 }
 
-/* ---- 距離標(2026-12):営業キロの 100m ごと・下り線の左(南)・建築限界の外・ホームの範囲(±5m)に無い・架線柱から離す ----
-   営業キロの s は、駅の営業キロ(京王電鉄の公表。検証側の表)と駅の位置(STA)の区分線形。柱を避けて 3m までずらしてよい */
+/* ---- 架線柱の間隔(2026-12 利用者指示「基本は50m、カーブや分岐器付近は25mにして。それ以外のもっと狭い間隔は無し」)----
+   支持点(POLE_S。柱・ビーム・大屋根と床版の梁)の間隔は 25m か 50m だけ(±0.01m)。検証側で独立に求めた次の所で確かめる:
+   ・分岐器(登録簿 TRACKS で線路 B の端が線路 A の上=先端。そこから2本が 2m 離れる所まで)に掛かる柱間は 25m
+   ・急な曲線(線形の中心線の向きを 10m の窓で差を取った曲率が半径 1000m 以下)が 25m 以上続く所を含む 50m の柱間は無い
+   ・50m の柱間で線路が柱間の弦から 0.18m 以上膨らまない(トロリ線は柱間で直線。集電範囲は別の検査)
+   ・25m の柱間は、それを含む 50m(前か後ろ)が分岐器の付近(先端の 15m 手前〜2m 離れる所の 15m 先)・曲線(半径 1500m 以下が前後 40m の内に)・
+     線路の膨らみ 0.12m 以上 のどれかに当たる所だけ */
 {
-  const KM = { STA: [3.6, 4.4, 5.2, 6.1, 7.0, 7.8, 8.4, 9.1, 9.9, 11.5], SHIFT: 3.05, PLAT: 5, POLE: 0.6, H0: 0.3, H1: 2.1 };
+  const PS = X.POLE_S, PG = { TOL: 0.01, SEP: 2.0, NEAR: 15, R_REQ: 1000, R_OK: 1500, WIN: 5, BULGE_REQ: 0.18, BULGE_OK: 0.12, ROUND: 40 };
+  const head = (s) => { const a = X.frame(s - 0.25, 0), b = X.frame(s + 0.25, 0); return Math.atan2(b.z - a.z, b.x - a.x); };
+  const kap = (c) => { let d = head(c + PG.WIN) - head(c - PG.WIN); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return Math.abs(d) / (2 * PG.WIN); };
+  const bulge = (t, a, b) => { const a2 = Math.max(a, t.x0), b2 = Math.min(b, t.x1); if (b2 - a2 < 8) return 0;
+    const A = X.frame(a2, t.zf(a2)), B = X.frame(b2, t.zf(b2)), L = Math.hypot(B.x - A.x, B.z - A.z); let m = 0;
+    for (let s = a2 + 0.5; s < b2; s += 0.5) { const P = X.frame(s, t.zf(s)); m = Math.max(m, Math.abs((P.x - A.x) * (B.z - A.z) - (P.z - A.z) * (B.x - A.x)) / L); }
+    return m; };
+  const maxBulge = (a, b) => X.TRACKS.reduce((m, t) => Math.max(m, bulge(t, a, b)), 0);
+  // 分岐器:B の端が A の上(A の内側)。先端から B の内へ、2本が SEP 離れる所まで
+  const TO = [];
+  for (const B of X.TRACKS) for (const end of [0, 1]) {
+    const e = end ? B.x1 : B.x0, f = end ? -1 : 1;
+    const A = X.TRACKS.find((q) => q !== B && e > q.x0 + 1 && e < q.x1 - 1 && Math.abs(q.zf(e) - B.zf(e)) < 0.02);
+    if (!A) continue;
+    let s = e; while (f * (s - e) < 150 && s >= B.x0 && s <= B.x1 && s >= A.x0 && s <= A.x1 && Math.abs(B.zf(s) - A.zf(s)) < PG.SEP) s += f * 0.25;
+    TO.push([Math.min(e, s), Math.max(e, s), B.id]);
+  }
+  const curvy = (a, b) => { for (let c = a; c <= b; c += 0.5) if (kap(c) >= 1 / PG.R_OK) return true; return false; };
+  const sharpAll = (a, b) => { for (let c = a; c <= b; c += 0.5) if (kap(c) < 1 / PG.R_REQ) return false; return true; };
+  let bad = null, n25 = 0, n50 = 0, nTO = 0, nCv = 0;
+  for (let i = 0; i < PS.length - 1; i++) {
+    const a = PS[i], b = PS[i + 1], L = b - a, at = 's=' + a.toFixed(1) + '〜' + b.toFixed(1);
+    if (Math.abs(L - 25) <= PG.TOL) {
+      n25++;
+      const why = TO.some((z) => z[1] > a - 25 - PG.NEAR && z[0] < b + 25 + PG.NEAR) ? 'to' : (curvy(a - PG.ROUND, b + PG.ROUND) ? 'cv' :
+        (Math.max(maxBulge(a - 25, b), maxBulge(a, b + 25)) >= PG.BULGE_OK ? 'bu' : null));
+      if (!why) bad = bad || [at, '25m(分岐器・曲線の付近でない)'];
+      else if (why === 'to') nTO++; else if (why === 'cv') nCv++;
+    } else if (Math.abs(L - 50) <= PG.TOL) {
+      n50++;
+      const z = TO.find((q) => q[1] > a && q[0] < b);
+      if (z) bad = bad || [at, '50m(分岐器 ' + z[2] + ' ' + z[0].toFixed(1) + '〜' + z[1].toFixed(1) + ')'];
+      if (sharpAll(a, a + 25) || sharpAll(a + 12.5, b - 12.5) || sharpAll(a + 25, b)) bad = bad || [at, '50m(半径 ' + PG.R_REQ + 'm 以下の曲線)'];
+      const bu = maxBulge(a, b); if (bu >= PG.BULGE_REQ) bad = bad || [at, '50m(線路が弦から ' + bu.toFixed(2) + 'm)'];
+    } else bad = bad || [at, '柱間 ' + L.toFixed(2) + 'm'];
+  }
+  ok('架線柱の間隔(50m・曲線と分岐器の付近は25m)', bad === null && n25 > 0 && n50 > 0 && TO.length > 20,
+    '25m か 50m だけ・分岐器は25m・半径' + PG.R_REQ + 'm以下は25m・25m は付近だけ',
+    bad ? bad.join(' ') : '50m ' + n50 + '・25m ' + n25 + '(分岐器 ' + nTO + '・曲線 ' + nCv + '・膨らみ ' + (n25 - nTO - nCv) + ')・分岐器 ' + TO.length + '組');
+}
+
+/* ---- キロポスト(距離標。2026-12。同月 利用者指示「キロポストを設置して」で小さな板から立てる柱へ)----
+   営業キロの 100m ごと・下り線の左(南)。種類と字は検証側で営業キロから決める:1km ごと=km の数字・500m=「1/2」・ほか=百の位の数字。
+   柱:1km>500m>100m の順に高い(上端はレール面+0.4m 以上・高欄の上端 2.1m 未満)。立つ所:高架はケーブルトラフの蓋の上・掘割は底の上
+   (登録簿 STRUCT の 'ケーブルトラフ'・'掘割の底' の面の高さ±0.02m、柱の足元がその面の幅の内=高欄・擁壁に食い込まない)。
+   建築限界の外(線路中心から 1.7m 以上)・架線柱から離す。駅の中も南の高欄の内側が線路なら立てる。南がホームの駅(南のホームの縁が南の端の
+   線路より南。検証側で登録簿 PLATS・TRACKS から決める)はホームの範囲の外へ 5m までは柱が無い。柱は営業キロの位置から ±5m までずらしてよい。
+   板:±5m の内に柱を置ける所が無い km(南のホームの中ほど)は、そのホームの線路の側の縁の面に板を貼る:営業キロの位置から 0.45m 以内・
+   縁の面(登録簿 PLATS の縁)から 0.01m 以内・上下は縁の張出し(ホームの上面から 0.18m。検証側の値)の内・ホームの範囲の内。
+   区間の端の 3m を除く 100m ごとの全部に柱か板がちょうど1つ。描いた Mesh '距離標' が柱ごとに 10・板ごとに 2 三角形以上。
+   営業キロの s は、駅の営業キロ(京王電鉄の公表。検証側の表)と駅の位置(STA)の区分線形 */
+{
+  const KM = { STA: [3.6, 4.4, 5.2, 6.1, 7.0, 7.8, 8.4, 9.1, 9.9, 11.5], SHIFT: 5.05, PLAT: 5, POLE: 0.6, VIS: 0.4, H1: 2.1, SEAT: 0.02, TRI: 10,
+    PL_SHIFT: 0.45, PL_FACE: 0.01, PLAT_H: 1.10, LIP: 0.18, PL_TRI: 2 };
   const sOf = (km) => { const S = X.STA, K = KM.STA;
     if (km <= K[0]) return S[0].x + (km - K[0]) * 1000;
     for (let i = 0; i < K.length - 1; i++) if (km <= K[i + 1]) return S[i].x + (S[i + 1].x - S[i].x) * (km - K[i]) / (K[i + 1] - K[i]);
     return S[9].x + (km - K[9]) * 1000; };
-  const inPlat = (s) => X.STA.some((st) => { const r = X.platRange(st); return s > r[0] - KM.PLAT && s < r[1] + KM.PLAT; });
-  const want = []; for (let k = 30; k <= 120; k++) { const s = sOf(k / 10); if (s < X.DOM.x0 + 3 || s > X.DOM.x1 - 3 || inPlat(s)) continue; want.push(k); }
-  const P = X.KMPOSTS || [];
+  const tracksAt = (s) => X.TRACKS.filter((t) => s >= t.x0 && s <= t.x1).map((t) => t.zf(s));
+  const southPlatAt = (s) => { const T = tracksAt(s); return T.length ? X.PLATS.find((q) => s >= q.x0 && s <= q.x1 && q.edge(s, -1) < Math.min(...T)) || null : null; };
+  const southPlat = X.STA.filter((st) => !!southPlatAt(st.x)).map((st) => X.platRange(st));
+  const inPlat = (s) => southPlat.some((r) => s > r[0] - KM.PLAT && s < r[1] + KM.PLAT);
+  const inDom = (s) => s >= X.DOM.x0 + 3 && s <= X.DOM.x1 - 3;
+  const free = (s) => inDom(s) && !inPlat(s);
+  const want = [], post = {};
+  for (let k = 30; k <= 120; k++) { const s = sOf(k / 10); if (!inDom(s)) continue; want.push(k);
+    let f = false; for (let d = -4.75; d <= 4.751; d += 0.25) f = f || free(s + d); post[k] = f; }
+  const kindOf = (k) => (k % 10 === 0 ? 'km' : (k % 10 === 5 ? 'half' : 'm100'));
+  const txtOf = (k) => (k % 10 === 0 ? String(k / 10) : (k % 10 === 5 ? '1/2' : String(k % 10)));
+  // 立つ面:STRUCT の区間の上端は区間の両端の高い方なので、その区間の中の高さは線路の高さの差で戻す(トラフの蓋は railY、掘割の底は floorY に沿う)
+  const seatY = (p) => { let best = null;
+    for (const e of X.STRUCT) { if (e.tag !== 'ケーブルトラフ' && e.tag !== '掘割の底') continue;
+      if (p.s < e.s0 - 0.01 || p.s > e.s1 + 0.01 || p.oOut < e.o0 - 0.01 || p.oIn > e.o1 + 0.01) continue;
+      const h = e.tag === 'ケーブルトラフ' ? X.railY : X.floorY, y = e.y1 - (Math.max(h(e.s0), h(e.s1)) - h(p.s));
+      if (best === null || Math.abs(y - p.y0) < Math.abs(best.y - p.y0)) best = { y: y, tag: e.tag }; }
+    return best; };
+  const P = X.KMPOSTS || [], posts = P.filter((p) => p.on !== 'ホームの縁'), plates = P.filter((p) => p.on === 'ホームの縁');
   let bad = null, minC = 1e9;
-  for (const k of want) if (!P.some((p) => Math.round(p.km * 10) === k)) bad = bad || [(k / 10).toFixed(1) + 'km が無い'];
+  for (const k of want) { const n = P.filter((p) => Math.round(p.km * 10) === k);
+    if (n.length !== 1) bad = bad || [(k / 10).toFixed(1) + 'km が ' + n.length + 'つ'];
+    else if ((n[0].on === 'ホームの縁') === post[k]) bad = bad || [(k / 10).toFixed(1) + 'km ' + (post[k] ? '柱を置ける所に板' : '柱を置けない所に柱')]; }
+  const top = { km: [9, -9], half: [9, -9], m100: [9, -9] }, on = {};
   for (const p of P) {
-    const s0 = sOf(p.km), rt = X.railY(p.s) + X.RAIL_TOP;
-    if (p.s < s0 - 0.01 || p.s > s0 + KM.SHIFT) bad = bad || [p.km + 'km s=' + p.s.toFixed(1), '営業キロの位置 ' + s0.toFixed(1)];
-    if (!(p.oIn < 0 && p.oOut < p.oIn)) bad = bad || [p.km + 'km', '南でない'];
-    if (inPlat(p.s)) bad = bad || [p.km + 'km', 'ホームの範囲'];
-    if (X.POLE_S.some((q) => Math.abs(q - p.s) < KM.POLE)) bad = bad || [p.km + 'km', '架線柱に近い'];
-    if (p.y0 < rt + KM.H0 - 1e-6 || p.y1 > rt + KM.H1) bad = bad || [p.km + 'km', '高さ'];
+    const k = Math.round(p.km * 10), s0 = sOf(p.km), at = p.km + 'km s=' + p.s.toFixed(1);
+    if (want.indexOf(k) < 0) bad = bad || [at, '区間の外'];
+    if (p.kind !== kindOf(k) || p.txt !== txtOf(k)) bad = bad || [at, '種類と字 ' + p.kind + '「' + p.txt + '」≠' + kindOf(k) + '「' + txtOf(k) + '」'];
+    if (!(p.oIn < 0 && p.oOut < p.oIn)) bad = bad || [at, '南でない'];
+    if (p.on === 'ホームの縁') {                  // 板:南のホームの線路の側の縁の面
+      const q = southPlatAt(p.s), yt = q ? q.y + KM.PLAT_H : 0;
+      if (Math.abs(p.s - s0) > KM.PL_SHIFT) bad = bad || [at, '営業キロの位置 ' + s0.toFixed(1)];
+      if (!q) bad = bad || [at, '南のホームが無い'];
+      else { const e = q.edge(p.s, 1);
+        if (Math.abs(p.oIn - e) > KM.PL_FACE) bad = bad || [at, '縁の面から ' + (p.oIn - e).toFixed(3) + 'm'];
+        if (p.y1 > yt + 0.001 || p.y0 < yt - KM.LIP - 0.001) bad = bad || [at, '上下 ' + (p.y0 - yt).toFixed(2) + '〜' + (p.y1 - yt).toFixed(2) + 'm(縁の張出しの外)'];
+        if (p.s - p.w / 2 < q.x0 || p.s + p.w / 2 > q.x1) bad = bad || [at, 'ホームの範囲の外']; }
+      on['ホームの縁'] = (on['ホームの縁'] || 0) + 1;
+      continue;
+    }
+    const rt = X.railY(p.s) + X.RAIL_TOP;
+    if (Math.abs(p.s - s0) > KM.SHIFT) bad = bad || [at, '営業キロの位置 ' + s0.toFixed(1)];
+    if (!free(p.s)) bad = bad || [at, '南がホームの駅の範囲・区間の外'];
+    if (X.POLE_S.some((q) => Math.abs(q - p.s) < KM.POLE)) bad = bad || [at, '架線柱に近い'];
+    if (p.y1 < rt + KM.VIS || p.y1 > rt + KM.H1) bad = bad || [at, '上端 レール面+' + (p.y1 - rt).toFixed(2) + 'm'];
+    const T = top[p.kind] || (top[p.kind] = [9, -9]); T[0] = Math.min(T[0], p.y1 - rt); T[1] = Math.max(T[1], p.y1 - rt);
+    const st = seatY(p);
+    if (!st || Math.abs(st.y - p.y0) > KM.SEAT) bad = bad || [at, st ? '足元 ' + p.y0.toFixed(2) + '≠' + st.tag + ' ' + st.y.toFixed(2) : '立つ面(トラフ・掘割の底)が無い'];
+    else on[st.tag] = (on[st.tag] || 0) + 1;
     for (const t of X.TRACKS) { if (p.s < t.x0 || p.s > t.x1) continue; const c = Math.abs(t.zf(p.s) - p.oIn); minC = Math.min(minC, c);
-      if (c < CATREF.POLE_CLEAR) bad = bad || [p.km + 'km', t.id + 'から' + c.toFixed(2) + 'm']; }
+      if (c < CATREF.POLE_CLEAR) bad = bad || [at, t.id + 'から' + c.toFixed(2) + 'm']; }
   }
-  ok('距離標', X.KMPOSTS !== null && !bad && P.length === want.length,
-    '100m ごと ' + want.length + 'か所・南・線路中心から≥' + CATREF.POLE_CLEAR + 'm・ホーム/柱を避ける',
-    bad ? bad.join(' ') : P.length + 'か所・最も近い線路まで ' + minC.toFixed(2) + 'm');
+  if (!(top.km[0] > top.half[1] && top.half[0] > top.m100[1])) bad = bad || ['高さの順 km ' + top.km[0].toFixed(2) + '・1/2 ' + top.half[1].toFixed(2) + '〜' + top.half[0].toFixed(2) + '・100m ' + top.m100[1].toFixed(2)];
+  let tri = 0; X.scene.traverse((o) => { if (o.isMesh && o.name === '距離標' && o.geometry && o.geometry.index) tri += o.geometry.index.count / 3; });
+  if (tri < KM.TRI * posts.length + KM.PL_TRI * plates.length) bad = bad || ['描いた三角形 ' + tri + '(柱 ' + posts.length + '本・板 ' + plates.length + '枚)'];
+  ok('キロポスト(距離標)', X.KMPOSTS !== null && !bad && P.length === want.length && posts.length > 0,
+    '100m ごと ' + want.length + 'か所・南・km/500m/100m の字と高さ・トラフの蓋か掘割の底に立つ・線路中心から≥' + CATREF.POLE_CLEAR + 'm・南のホーム/柱を避ける・置けなければホームの縁に板',
+    bad ? bad.join(' ') : P.length + 'か所(km ' + P.filter((p) => p.kind === 'km').length + '・1/2 ' + P.filter((p) => p.kind === 'half').length +
+      ')・' + Object.keys(on).map((t) => t + ' ' + on[t]).join('・') + '・柱から最も近い線路まで ' + minC.toFixed(2) + 'm');
 }
 
 /* ---- 出力 ---- */
