@@ -3632,7 +3632,7 @@ function xKit(g,A){
         const P=t=>W(a+(b-a)*t, da+(db-da)*t, ym-4*sag*t*(1-t));
         const ta=W(a,da,yt), tb=W(b,db,yt); L.push(...ta,...tb);
         let pv=P(0);
-        for(let j=0;j<n;j++){const q=P((j+0.5)/n); L.push(...pv,...q, q[0],q[1],q[2],q[0],yt,q[2]); pv=q;}
+        for(let j=0;j<n;j++){const q=P((j+0.5)/n); L.push(...pv,...q, q[0],q[1],q[2],q[0],yt+DY,q[2]); pv=q;}   // ハンガ(下端はトロリ線=谷の底のずれ DY も)
         const e=P(1); L.push(...pv,...e);
       }
       return k;},
@@ -3689,14 +3689,14 @@ const inoKeepHalf=(u,n)=>{ const k=n<0?0:1; return Math.abs(INO.trk(k,u))+(inoIn
     for(let m=0;m<n;m++){ const ya=y0+(y1-y0)*m/n, yb=y0+(y1-y0)*(m+1)/n;
       for(const [a,b] of F){ const A=m%2?a:b, B=m%2?b:a; k.flat(Pc(A[0],A[1],ya),Pc(B[0],B[1],yb),0.036,mat,[u,v,(ya+yb)/2]); } }   // 斜材(平鋼)
     k.piece(u,v,2*w0+.25,2*w0+.25,MAT.wall,0.25,0.5); };
-  for(let u=-430;u<430;u+=45){
+  for(let u=-430,ip=1;u<430;u+=45,ip++){
     const uu=u+.2, p=INO.trk(0,uu)-INO_POLE[inoInPlat(0,uu,1)?1:0], q=INO.trk(1,uu)+INO_POLE[inoInPlat(1,uu,1)?1:0];
     lattice(uu,p,0,YT+0.05,0.15,0.12,MAT_POLE_INO); lattice(uu,q,0,YT+0.05,0.15,0.12,MAT_POLE_INO);
     k.strut([uu,p,YT],[uu,q,YT],0.06,MAT_POLE_INO).strut([uu,p,YB],[uu,q,YB],0.06,MAT_POLE_INO);   // 上下の弦
     const n=Math.max(2,Math.round((q-p)/0.6));
     for(let m=0;m<=n;m++){ const a=p+(q-p)*m/n, yc=(YB+YT)/2; k.flat([uu,a,YB],[uu,a,YT],0.045,MAT_POLE_INO,[uu-1,a,yc]);        // 縦材・斜材(平鋼。梁の面=線路に直角)
       if(m<n){ const b=p+(q-p)*(m+1)/n; k.flat([uu,m%2?a:b,YB],[uu,m%2?b:a,YT],0.045,MAT_POLE_INO,[uu-1,(a+b)/2,yc]); } }
-    for(const c of[0,1]){ const v=INO.trk(c,uu)+(c?0.2:-0.2);                                        // 吊りパイプ・がいし
+    for(const c of[0,1]){ const v=INO.trk(c,uu)+(ip%2?0.2:-0.2);   // 架線の偏位(k.wire の支持点 ip の側)と同じ所                                        // 吊りパイプ・がいし
       k.pipe([uu,v,YB],[uu,v,YM+0.28],0.05,MAT_POLE_INO,6).piece(uu,v,.12,.12,MAT.wall,YM+0.19,0.18); }
   }
   // ホームは上下で段違い(緯度の実測・各110m):上り=東が南寄り/下り=西が北寄り。上屋は縁の 0.3m 内から背面の 0.4m 外まで
