@@ -26,7 +26,9 @@ const X = require('./stub_three')(path,
   'CHAINS:(typeof CHAINS!=="undefined"?CHAINS:[]),SUPS:(typeof SUPS!=="undefined"?SUPS:[]),' +
   'POLES:(typeof POLES!=="undefined"?POLES:[]),BEAMS:(typeof BEAMS!=="undefined"?BEAMS:[]),' +
   'POLE_LAMPS:(typeof POLE_LAMPS!=="undefined"?POLE_LAMPS:[]),PSD:(typeof PSD!=="undefined"?PSD:[]),stepPSD:stepPSD,' +
-  'KMPOSTS:(typeof KMPOSTS!=="undefined"?KMPOSTS:null),floorY:floorY,scene:scene');
+  'KMPOSTS:(typeof KMPOSTS!=="undefined"?KMPOSTS:null),floorY:floorY,scene:scene,' +
+  'ANCHORS:(typeof ANCHORS!=="undefined"?ANCHORS:null),ANC_GUYS:(typeof ANC_GUYS!=="undefined"?ANC_GUYS:[]),' +
+  'CUT_DECKS:(typeof CUT_DECKS!=="undefined"?CUT_DECKS:[])');
 
 /* ---- 設計上の要件(検証側が独立して持つ) ---------------------------------- */
 const REQ = {
@@ -413,23 +415,36 @@ if (X.TRACKS && X.WIRES) {
       bad ? bad.join(' ') : '直線' + nS + '・曲線' + nC + '支持点');
   }
   {
-    // 柱間のどこでもトロリ線が線路中心からパンタの集電範囲内(曲線では弦が内へ寄る)
-    let worst = 0, at = null;
-    for (const c of X.CHAINS) {
-      for (let k = 0; k < c.nodes.length - 1; k++) {
-        const s0 = c.nodes[k], s1 = c.nodes[k + 1];
-        if (s1 - s0 < 0.05) continue;
-        const A = X.frame(s0, c.zf(s0) + c.d[k]), B = X.frame(s1, c.zf(s1) + c.d[k + 1]);
-        for (let u = 0; u <= 1.0001; u += 0.05) {
-          const s = s0 + (s1 - s0) * u, px = A.x + (B.x - A.x) * u, pz = A.z + (B.z - A.z) * u;
-          const o = c.zf(s), f = X.frame(s, o), g = X.frame(s, o + 1);
-          const dev = (px - f.x) * (g.x - f.x) + (pz - f.z) * (g.z - f.z);
-          if (Math.abs(dev) > worst) { worst = Math.abs(dev); at = [c.ids[0], 's=' + s.toFixed(0)]; }
+    /* 柱間のどこでもトロリ線が線路中心からパンタの集電範囲内(曲線では弦が内へ寄る)。電線の位置は、その点の線路の断面(線路に直角)と
+       電線(支持点の間の直線)の交点で測る。2026-12(架線の引留め):分岐器の先端の付近では分岐線の電線が本線の電線と交わる(交差。
+       分岐線の電線は先端の外の支持点へ向かって本線の反対の側へ抜ける)ので、その線路の電線のほかに、接触の高さを通るほかの電線
+       (ほかの鎖の柱間)が集電範囲にあれば良い(パンタはどちらの電線にも触れる)。ほかの電線に頼る点の数も出す */
+    const SP = X.CHAINS.map((c) => { const L = [];
+      for (let k = 0; k < c.nodes.length - 1; k++) { const s0 = c.nodes[k], s1 = c.nodes[k + 1]; if (s1 - s0 < 0.05) continue;
+        L.push({ s0: s0, s1: s1, A: X.frame(s0, c.zf(s0) + c.d[k]), B: X.frame(s1, c.zf(s1) + c.d[k + 1]) }); }
+      return L; });
+    const devOf = (q, s, f, tx, tz, nx, nz) => {            // 電線 q と断面(f を通り線路に直角)の交点の、断面に沿う f からの距離
+      const bx = q.B.x - q.A.x, bz = q.B.z - q.A.z, den = bx * tx + bz * tz; if (Math.abs(den) < 1e-9) return null;
+      const t = ((f.x - q.A.x) * tx + (f.z - q.A.z) * tz) / den; if (t < -0.01 || t > 1.01) return null;
+      return (q.A.x + bx * t - f.x) * nx + (q.A.z + bz * t - f.z) * nz; };
+    let worst = 0, at = null, nOther = 0, nAll = 0, worstOwn = 0;
+    X.CHAINS.forEach((c, ci) => {
+      for (const q of SP[ci]) for (let u = 0; u <= 1.0001; u += 0.05) {
+        const s = q.s0 + (q.s1 - q.s0) * u, o = c.zf(s), f = X.frame(s, o), g = X.frame(s, o + 1);
+        const nx = g.x - f.x, nz = g.z - f.z, tx = nz, tz = -nx;
+        const own = devOf(q, s, f, tx, tz, nx, nz); let best = own === null ? 9 : Math.abs(own);
+        nAll++; worstOwn = Math.max(worstOwn, Math.min(best, 9));
+        if (best > CATREF.DEV) {
+          for (let cj = 0; cj < SP.length; cj++) { if (cj === ci) continue;
+            for (const r of SP[cj]) { if (s < Math.min(r.s0, r.s1) - 1 || s > Math.max(r.s0, r.s1) + 1) continue;
+              const d = devOf(r, s, f, tx, tz, nx, nz); if (d !== null && Math.abs(d) < best) best = Math.abs(d); } }
+          if (best <= CATREF.DEV) nOther++;
         }
+        if (best > worst) { worst = best; at = [c.ids[0], 's=' + s.toFixed(0)]; }
       }
-    }
-    ok('トロリ線が集電範囲内', worst <= CATREF.DEV, '線路中心から≤' + CATREF.DEV + 'm',
-      worst.toFixed(3) + 'm' + (at ? '(' + at.join(' ') + ')' : ''));
+    });
+    ok('トロリ線が集電範囲内', worst <= CATREF.DEV && nAll > 1000, '線路中心から≤' + CATREF.DEV + 'm(分岐器の先端の付近はほかの電線でも)',
+      worst.toFixed(3) + 'm' + (at ? '(' + at.join(' ') + ')' : '') + '・' + nAll + '点(ほかの電線で ' + nOther + '点・その線路の電線だけなら最大 ' + worstOwn.toFixed(2) + 'm)');
   }
   {
     // ハンガ:約5m間隔。支持点から最初のハンガまでも離れすぎない。最短のハンガの長さ
@@ -534,6 +549,164 @@ if (X.TRACKS && X.WIRES) {
       ok('架線柱の灯りは駅部とポイント部', badL === null && nIn >= 20, '駅の範囲の外 25m・分岐器の 20m 以内だけ・20本以上', badL || nIn + '本'); }
     ok('架線柱の位置', bad === null && X.POLES.length > 0, '線路中心から面まで≥' + CATREF.POLE_CLEAR + 'm・ホームの縁から≥' + CATREF.POLE_EDGE + 'm・大屋根の下に無し',
       bad ? bad.join(' ') : X.POLES.length + '本(最小' + minC.toFixed(2) + 'm)・ビーム' + X.BEAMS.length);
+  }
+  /* 2-5b 架線の引留め(2026-12 利用者指示「架線の引留め」。以前は分岐線・行き止まりの架線が端で宙に終わっていた)。検証側で独立に:
+     ・引き留める端=端どうしでつながる線路(登録簿 TRACKS)の鎖の端(区間の端の 10m 内を除く)。端の線路の中心から 0.05m 内をほかの線路が通れば
+       分岐(分岐器の先端)、通らなければ車止め。端ごとに引留め(登録簿 ANCHORS)がちょうど1つで種類が同じ・端は 30 以上
+     ・電線の道筋(ANCHORS の path=トロリ線の点・mpath=き電ちょう架線の高さ・ss=点の s):最初の点=鎖の端の節点(接触の高さ・その偏位)、
+       平面で Sr(鎖の最後の支持点)のトロリ線・端・次の点が一直線(0.02m。支持点の間の電線は直線)、点はどれも支持点(POLE_S)の断面の上、
+       端の外の続いた支持点(分岐は先端の 0.3m 先から最初の点・車止めは端から 5〜60m)、最後の点の前は接触の高さ(レール面+4.95m)で
+       き電ちょう架線との間隔はほかの支持点と同じ、振止めの点(端と引き留める点の間)は登録簿 SUPS のその支持点の架線にあり、ほかの架線から 0.2m 以上
+     ・引き留める点:トロリ線は接触の高さから 分岐 0.25〜0.8m・車止め 0.15〜0.8m 上、き電ちょう架線はトロリ線より 0.3m 以上上、どの線路の中心からも
+       1.3m 以上(パンタ・車両に当たらない)。取り付け=柱(その支持点の柱から 0.35m の内・間に線路なし・柱の頂部はき電ちょう架線より上)/
+       ビーム(その支持点のビームの端から 0.15m の内・両端に柱・下端がき電ちょう架線より上)/大屋根の下は屋根(検証側の表)/掘割の床版の下は床版
+     ・長幹がいし+ターンバックル=最後の区間の端の 1.0〜1.8m。その区間はどの線路の中心からも横に 1.1m 以上か、接触の高さから 0.25m 以上上
+       (パンタががいしに触れない)。ハンガは区間ごとに 5.5m 以下(支持点から 3m 以下)
+     ・描いた電線(区画の LineSegments):区間ごとのトロリ線の線分(最後はがいしの手前まで)と、き電ちょう架線2条(間隔 0.12〜0.18m)
+     ・支線:柱・ビームで引き留める所は1本以上、その支持点の柱から端の外へ 2.5m 以上(張力と反対へ引く)。上端は柱の頂部から 1m の内で、引き留めた
+       き電ちょう架線より上。足元は床版・ケーブルトラフの蓋・掘割の底の面の上(±0.02m。基礎はトラフの蓋の幅に収まるか外)、線路の中心から 1.7m・
+       ホームの外・区間の内。支線は線路の中心から 1.5m・大屋根の下を通らない */
+  {
+    const AN = { DOM: 10, TIP: 0.05, END_MIN: 30, COL: 0.02, SEC: 0.01, GAP: 0.3, BUF: [5, 60], SEP: 0.2, RISE_T: [0.25, 0.8], RISE_B: [0.15, 0.8],
+      MSG: 0.3, CLR: 1.3, POLE: 0.35, BEAM_IN: 0.15, INS: [1.0, 1.8], INS_LAT: 1.1, INS_UP: 0.25, GUY_OUT: 2.5, GUY_TOP: 1.0, SEAT: 0.02,
+      FOOT: 0.16, GUY_CLR: 1.7, GUY_LINE: 1.5, ROOF_HALF: 107, ROOF_T: ['isl', 'side', 'quad'] };
+    const underRoof = (s) => X.STA.some((st) => AN.ROOF_T.indexOf(st.t) >= 0 && Math.abs(s - st.x) < AN.ROOF_HALF);
+    const rt = (s) => X.railY(s) + X.RAIL_TOP;
+    const latOf = (s, p) => { const f = X.frame(s, 0); return -(p[0] - f.x) * Math.sin(f.a) + (p[2] - f.z) * Math.cos(f.a); };
+    const lonOf = (s, p) => { const f = X.frame(s, 0); return (p[0] - f.x) * Math.cos(f.a) + (p[2] - f.z) * Math.sin(f.a); };
+    const sOfP = (p, s0) => { let s = s0; for (let i = 0; i < 8; i++) s += lonOf(s, p); return s; };
+    const tracksAt = (s) => X.TRACKS.filter((t) => s >= t.x0 - 0.5 && s <= t.x1 + 0.5);
+    const lerp = (p, q, t) => [0, 1, 2].map((i) => p[i] + (q[i] - p[i]) * t);
+    const WL = []; for (const C of X.VIA_CH) for (let i = 0; i + 5 < C.wl.length; i += 6) WL.push(C.wl.slice(i, i + 6));
+    const d3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const segsNear = (p, q, r) => WL.filter((g) => (d3(g.slice(0, 3), p) < r && d3(g.slice(3), q) < r) || (d3(g.slice(0, 3), q) < r && d3(g.slice(3), p) < r));
+    // 足元の面:床版・ケーブルトラフの蓋・掘割の底(区間の上端は両端の高い方なので、線路の高さの差で戻す)。基礎がトラフの縁に掛かれば null
+    const seatOf = (sf, of) => { let top = null, edge = false; const lo = of - AN.FOOT, hi = of + AN.FOOT;
+      for (const e of X.STRUCT) { if (e.tag !== '床版' && e.tag !== 'ケーブルトラフ' && e.tag !== '掘割の底') continue;
+        if (sf < e.s0 - 0.01 || sf > e.s1 + 0.01 || hi < e.o0 - 0.01 || lo > e.o1 + 0.01) continue;
+        if (e.tag === 'ケーブルトラフ' && (lo < e.o0 - 0.01 || hi > e.o1 + 0.01)) { edge = true; continue; }
+        if (of < e.o0 - 0.01 || of > e.o1 + 0.01) continue;
+        const h = e.tag === '掘割の底' ? X.floorY : X.railY, y = e.y1 - (Math.max(h(e.s0), h(e.s1)) - h(sf));
+        if (top === null || y > top.y) top = { y: y, tag: e.tag }; }
+      return edge ? null : top; };
+    // 引き留める端(検証側)
+    const nxT = new Map(), pvT = new Set();
+    for (const a of X.TRACKS) for (const b of X.TRACKS) if (a !== b && Math.abs(b.x0 - a.x1) < 0.01 && Math.abs(b.zf(b.x0) - a.zf(a.x1)) < 0.02) { nxT.set(a, b); pvT.add(b); }
+    const ends = [];
+    for (const t of X.TRACKS) { if (pvT.has(t)) continue; const L = [t]; for (let c = t; nxT.has(c);) { c = nxT.get(c); L.push(c); }
+      for (const end of [0, 1]) { const own = end ? L[L.length - 1] : L[0], E = end ? own.x1 : own.x0;
+        if (Math.abs(E - X.DOM.x0) < AN.DOM || Math.abs(E - X.DOM.x1) < AN.DOM) continue;
+        const o = own.zf(E), tip = X.TRACKS.some((q) => L.indexOf(q) < 0 && E >= q.x0 - 0.5 && E <= q.x1 + 0.5 && Math.abs(q.zf(E) - o) < AN.TIP);
+        ends.push({ id: own.id, E: E, u: end ? 1 : -1, kind: tip ? '分岐' : '車止め' }); } }
+    const A = X.ANCHORS || [];
+    let bad = null, nVia = 0, minClr = 9, minIns = 9;
+    const GU = new Set();
+    const by = {}, kinds = {};
+    for (const e of ends) {
+      const fail = (m) => { if (!bad) bad = [e.id + (e.u > 0 ? ' x1' : ' x0') + ' s=' + e.E.toFixed(1), m]; };
+      kinds[e.kind] = (kinds[e.kind] || 0) + 1;
+      const m = A.filter((a) => { const ids = X.CHAINS[a.ch].ids; return ids[a.end ? ids.length - 1 : 0] === e.id && Math.abs(a.E - e.E) < 0.01; });
+      if (m.length !== 1) { fail('引留めが ' + m.length + 'つ'); continue; }
+      const a = m[0], c = X.CHAINS[a.ch], n = c.nodes.length, k = a.end ? n - 1 : 0, kr = a.end ? n - 2 : 1;
+      if (a.kind !== e.kind) { fail('種類 ' + a.kind + '≠' + e.kind); continue; }
+      const P = a.path, M = a.mpath, S = a.ss, L = P.length - 1;
+      if (Math.abs(c.nodes[k] - e.E) > 0.01 || !(L >= 1 && L <= 2 && M.length === P.length && S.length === P.length)) { fail('道筋の記録'); continue; }
+      by[a.mount] = (by[a.mount] || 0) + 1;
+      // 最初の点=鎖の端の節点・Sr〜端〜次の点が平面で一直線
+      const f0 = X.frame(e.E, c.zf(e.E) + c.d[k]);
+      if (d3(P[0], [f0.x, rt(e.E) + CATREF.TRO, f0.z]) > 0.005) fail('最初の点が鎖の端の節点でない');
+      { const fr = X.frame(c.nodes[kr], c.zf(c.nodes[kr]) + c.d[kr]), dx = P[1][0] - fr.x, dz = P[1][2] - fr.z;
+        const d = Math.abs((P[0][0] - fr.x) * dz - (P[0][2] - fr.z) * dx) / Math.hypot(dx, dz);
+        if (d > AN.COL) fail('Sr から次の支持点まで電線が折れる ' + d.toFixed(3) + 'm'); }
+      // 支持点:断面の上・端の外の続いた点
+      if (Math.abs(S[0] - e.E) > 0.01) fail('道筋が端から始まらない');
+      for (let i = 0; i <= L; i++) if (Math.abs(lonOf(S[i], P[i])) > AN.SEC) fail('点 ' + i + ' が s=' + S[i].toFixed(1) + ' の断面の上にない');
+      for (let i = 1; i <= L; i++) {
+        if (!X.POLE_S.some((q) => Math.abs(q - S[i]) < 0.01)) fail('s=' + S[i].toFixed(1) + ' が支持点でない');
+        if (e.u * (S[i] - S[i - 1]) <= 0) fail('端の外へ向かわない');
+        const lo = i === 1 ? (e.kind === '分岐' ? AN.GAP : null) : 0.01;
+        if (lo !== null && X.POLE_S.some((q) => e.u * (q - S[i - 1]) > lo && e.u * (S[i] - q) > 0.01)) fail('s=' + S[i - 1].toFixed(1) + '〜' + S[i].toFixed(1) + ' の間の支持点を飛ばす');
+      }
+      if (e.kind === '車止め') { const d = e.u * (S[L] - e.E); if (d < AN.BUF[0] || d > AN.BUF[1]) fail('車止めから ' + d.toFixed(1) + 'm で引き留める'); }
+      // 高さ
+      for (let i = 0; i < L; i++) { if (Math.abs(P[i][1] - rt(S[i]) - CATREF.TRO) > 0.005) fail('点 ' + i + ' が接触の高さでない');
+        const g = M[i] - P[i][1]; if (g < CATREF.SYS[0] - 0.005 || g > CATREF.SYS[1] + 0.005) fail('点 ' + i + ' のき電ちょう架線の間隔 ' + g.toFixed(2)); }
+      const rise = P[L][1] - rt(S[L]) - CATREF.TRO, RR = e.kind === '分岐' ? AN.RISE_T : AN.RISE_B;
+      if (rise < RR[0] || rise > RR[1]) fail('引き留める点のトロリ線の上げ ' + rise.toFixed(2) + 'm');
+      if (M[L] < P[L][1] + AN.MSG) fail('き電ちょう架線がトロリ線の ' + (M[L] - P[L][1]).toFixed(2) + 'm 上');
+      // 振止め(via)
+      if (L === 2) {
+        nVia++;
+        const sR = S[1], wR = latOf(sR, P[1]), sups = X.SUPS.filter((u) => Math.abs(u.s - sR) < 1e-6);
+        if (!sups.some((u) => u.M.some((q) => Math.abs(q - wR) < 0.01))) fail('振止め s=' + sR.toFixed(1) + ' に支持が無い');
+        const near = Math.min(9, ...sups.flatMap((u) => u.M).filter((q) => Math.abs(q - wR) >= 0.01).map((q) => Math.abs(q - wR)));
+        if (near < AN.SEP) fail('振止めがほかの架線から ' + near.toFixed(2) + 'm');
+      }
+      // 引き留める点:線路から離れる・取り付け
+      const sQ = S[L], oQ = latOf(sQ, P[L]);
+      if (Math.abs(oQ - a.om) > 0.01) fail('引き留める点の記録');
+      for (const t of tracksAt(sQ)) { const d = Math.abs(t.zf(sQ) - oQ); minClr = Math.min(minClr, d); if (d < AN.CLR) fail('引き留める点が ' + t.id + ' の中心から ' + d.toFixed(2) + 'm'); }
+      const deck = sQ > X.DECK_END ? X.CUT_DECKS.find((d) => sQ >= Math.min(d.aS, d.aN) - 0.01 && sQ <= Math.max(d.bS, d.bN) + 0.01) : null;
+      const want = underRoof(sQ) ? '屋根' : (deck ? '床版' : null);
+      if (want ? a.mount !== want : (a.mount !== '柱' && a.mount !== 'ビーム')) fail('取り付け ' + a.mount + (want ? '(' + want + 'の下)' : ''));
+      const poleAt = (o, r) => X.POLES.find((q) => Math.abs(q.s - sQ) < 0.01 && Math.abs(q.o - o) <= r);
+      let gPole = [];
+      if (a.mount === '柱') {
+        const q = poleAt(oQ, AN.POLE);
+        if (!q) fail('柱が無い');
+        else { gPole = [q.o];
+          if (tracksAt(sQ).some((t) => (t.zf(sQ) - q.o) * (t.zf(sQ) - oQ) < 0)) fail('柱との間に線路');
+          if (q.y1 < M[L] + 0.2) fail('柱の頂部が低い'); }
+      } else if (a.mount === 'ビーム') {
+        const b = X.BEAMS.find((b) => Math.abs(b.s - sQ) < 0.01 && oQ >= b.o0 + AN.BEAM_IN && oQ <= b.o1 - AN.BEAM_IN);
+        if (!b) fail('ビームが無い');
+        else { const p0 = poleAt(b.o0, 0.3), p1 = poleAt(b.o1, 0.3);
+          if (!p0 || !p1) fail('ビームの端に柱が無い'); else gPole = [p0.o, p1.o];
+          if (b.y0 < M[L] + 0.1) fail('ビームの下端がき電ちょう架線より低い'); }
+      } else if (a.mount === '床版' && !(deck && M[L] < deck.bot - 0.1)) fail('床版の下でない');
+      // がいし・ターンバックル
+      { const p0 = P[L - 1], p1 = P[L], len = d3(p0, p1), il = (1 - a.tW) * len;
+        if (Math.abs(len - a.Ll) > 0.01) fail('最後の区間の長さの記録');
+        if (il < AN.INS[0] || il > AN.INS[1] || !(a.tW > 0 && a.tI > a.tW && a.tI < 1)) fail('がいしとターンバックル ' + il.toFixed(2) + 'm');
+        for (let t = a.tW; t <= 1.0001; t += 0.05) { const p = lerp(p0, p1, t), s = sOfP(p, S[L - 1] + (S[L] - S[L - 1]) * t);
+          for (const tr of tracksAt(s)) { const l = Math.abs(latOf(s, p) - tr.zf(s)), up = p[1] - rt(s) - CATREF.TRO;
+            minIns = Math.min(minIns, l < AN.INS_LAT ? 9 + up : l);
+            if (l < AN.INS_LAT && up < AN.INS_UP) fail('がいしが ' + tr.id + ' のパンタに当たる(横 ' + l.toFixed(2) + '・上 ' + up.toFixed(2) + 'm)'); } } }
+      // 描いた電線とハンガ
+      for (let i = 0; i < L; i++) {
+        const t1 = i === L - 1 ? a.tW : 1, q = lerp(P[i], P[i + 1], t1);
+        if (!segsNear(P[i], q, 0.005).length) fail('区間 ' + i + ' のトロリ線を描いていない');
+        const mq = M[i] + (M[i + 1] - M[i]) * t1, tw = segsNear([P[i][0], M[i], P[i][2]], [q[0], mq, q[2]], 0.10);
+        const sep = tw.length === 2 ? d3(tw[0].slice(0, 3), d3(tw[0].slice(0, 3), tw[1].slice(0, 3)) < d3(tw[0].slice(0, 3), tw[1].slice(3)) ? tw[1].slice(0, 3) : tw[1].slice(3)) : 0;
+        if (tw.length !== 2 || sep < CATREF.TWIN[0] || sep > CATREF.TWIN[1]) fail('区間 ' + i + ' のき電ちょう架線 ' + tw.length + '条・間隔 ' + sep.toFixed(3));
+        const s0 = S[i], s1 = S[i] + (S[i + 1] - S[i]) * t1, H = a.hang.filter((h) => (h - s0) * (h - s1) < 0).sort((x, y) => e.u * (x - y));
+        if (Math.abs(s1 - s0) > 2 * CATREF.HANG_END) { const pts = [s0].concat(H, [s1]);
+          for (let j = 1; j < pts.length; j++) { const g = Math.abs(pts[j] - pts[j - 1]), lim = (j === 1 || j === pts.length - 1) ? CATREF.HANG_END : CATREF.HANG;
+            if (g > lim + 1e-6) fail('区間 ' + i + ' のハンガの間隔 ' + g.toFixed(2) + 'm'); } }
+      }
+      // 支線
+      if ((a.mount === '柱' || a.mount === 'ビーム') && !a.guys.some((G) => gPole.some((o) => Math.abs(G.o - o) < 0.01))) fail('支線が無い');
+      for (const G of a.guys) {
+        const q = X.POLES.find((q) => Math.abs(q.s - G.s) < 0.01 && Math.abs(q.o - G.o) < 0.01);
+        if (!q || Math.abs(G.s - sQ) > 0.01) { fail('支線が引き留める支持点の柱に無い'); continue; }
+        GU.add(G);
+        if (e.u * (G.sf - G.s) < AN.GUY_OUT) fail('支線が端の外へ引かない(' + (G.sf - G.s).toFixed(1) + 'm)');
+        if (G.y0 > q.y1 + 0.01 || G.y0 < q.y1 - AN.GUY_TOP || G.y0 < M[L]) fail('支線の上端 ' + (G.y0 - q.y1).toFixed(2) + 'm(柱の頂部から)');
+        const st = seatOf(G.sf, G.of);
+        if (!st || Math.abs(st.y - G.yf) > AN.SEAT) fail('支線の足元 ' + (st ? (G.yf - st.y).toFixed(3) + 'm(' + st.tag + ')' : 'の面が無い・トラフの縁'));
+        if (tracksAt(G.sf).some((t) => Math.abs(t.zf(G.sf) - G.of) < AN.GUY_CLR)) fail('支線の足元が線路に近い');
+        if (X.PLATS.some((pl) => G.sf > pl.x0 - 1 && G.sf < pl.x1 + 1 && Math.abs(G.of - pl.off) < pl.hw + 0.3)) fail('支線の足元がホームの上');
+        if (G.sf < X.DOM.x0 || G.sf > X.DOM.x1) fail('支線の足元が区間の外');
+        for (let t = 0; t <= 1.0001; t += 0.1) { const s = G.s + (G.sf - G.s) * t, o = G.o + (G.of - G.o) * t;
+          if (underRoof(s)) fail('支線が大屋根の下');
+          for (const tr of tracksAt(s)) if (Math.abs(tr.zf(s) - o) < AN.GUY_LINE) fail('支線が ' + tr.id + ' に近い'); }
+      }
+    }
+    if (A.length !== ends.length && !bad) bad = ['全体', '引留め ' + A.length + '・引き留める端 ' + ends.length];
+    ok('架線の引留め', X.ANCHORS !== null && bad === null && ends.length >= AN.END_MIN,
+      '端(分岐器の先端・車止め)ごとに1つ・交差の道筋・上げ・線路から≥' + AN.CLR + 'm・がいしがパンタに当たらない・柱/ビーム/屋根/床版・支線',
+      bad ? bad.join(' ') : ends.length + 'か所(' + Object.keys(kinds).map((t) => t + ' ' + kinds[t]).join('・') + '・振止め ' + nVia + ')・' +
+        Object.keys(by).map((t) => t + ' ' + by[t]).join('・') + '・支線 ' + GU.size + '・引き留める点は線路の中心から ' + minClr.toFixed(2) + 'm・がいしは ' + (minIns < 9 ? '横に ' + minIns.toFixed(2) : '上に ' + (minIns - 9).toFixed(2)) + 'm');
   }
   // 2-6 同じ場所に線路(と架線)が二重に敷かれていないこと
   //     副本線や留置線を分岐の終わりより先まで伸ばすと、本線と同じ位置に架線が重なり

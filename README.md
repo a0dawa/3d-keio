@@ -63,7 +63,8 @@ three.js は MIT License で、このリポジトリには含めず cdnjs から
 - 作業のルールと現状:`CLAUDE.md`(Claude Code で開発を続けるための引継書)・`TEMPLATE.md`(制作の手引き)・
   `HANDOVER_NEW_LINE.md`(別の路線区間へ展開するための引継書)
 - 検証:`bash tools/verify_all.sh`(Node.js と Python 3 + numpy・Pillow。ブラウザで描く検査は、playwright-core と
-  three.min.js を環境変数 `K8_PW`・`K8_THREE` で渡したときだけ走る)
+  three.min.js を環境変数 `K8_PW`・`K8_THREE` で渡したときだけ走る)。既定は 18段を4本ずつ並べて走らせる(4コアで約5分。
+  `--jobs 1` で順に、`--only 6,11-13` で一部だけ。`python3 tools/verify_all.py --help`)
 - 沿線のデータの作り直し:`reference/plateau/README.md`
 - 千歳烏山駅前広場南側地区(再開発の計画)の読み方と値:`reference/karasuyama/README.md`
 - 明大前駅前広場と補助第154号線(都市計画)の読み方と値:`reference/meidaimae/README.md`

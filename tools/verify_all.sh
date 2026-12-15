@@ -1,70 +1,9 @@
 #!/usr/bin/env bash
-# 全チェックポイントを通しで実行する。どれか失敗したら止まる。
-#   使い方: bash tools/verify_all.sh [keio_elevated_3d.html]
-set -e
-HTML="${1:-keio_elevated_3d.html}"
+# 全チェックポイント(①〜⑱)を実行する。どれか失敗したら最後の行が FAILED で終了コード 1。
+#   使い方: bash tools/verify_all.sh [keio_elevated_3d.html] [--jobs N] [--only 6,11-13] [--failfast] [--keep]
+# 2026-12 から段を同時に走らせる(tools/verify_all.py。同時に走らせる数は既定でコアの数とメモリから。VERIFY_JOBS か --jobs で
+# 変える。--jobs 1 は従来どおり順に走らせ、落ちたらそこで止まる)。段の一覧・見出し・目安の時間は verify_all.py の STEPS。
+# ⑩⑫⑮⑯⑰ はブラウザで描くので、環境変数 K8_PW(playwright-core のある node_modules)と K8_THREE(three.min.js)を
+# 渡したときだけ走る(渡さなければ各段が SKIP と出す)。⑯ の位置合わせは地理院タイルに繋がるときだけ。
 cd "$(dirname "$0")/.."
-
-echo "[1/18] JS構文チェック ..."
-python3 tools/check_syntax.py "$HTML"
-
-echo "[2/18] スタブ実行(ReferenceError・初期化順序バグの検出) ..."
-node tools/harness.js "$HTML"
-
-echo "[3/18] 諸元表 ⇄ 実車実測値(ソースレベル) ..."
-python3 tools/auto_check.py "$HTML"
-
-echo "[4/18] 実ジオメトリ ⇄ 実車実測値(HTMLを実行して頂点を測定) ..."
-node tools/verify_car.js "$HTML"
-
-echo "[5/18] 自動運転(停止位置・停車時間・走行線) ..."
-node tools/verify_run.js "$HTML"
-
-echo "[6/18] 高架橋の桁幅・架線 ..."
-node tools/verify_line.js "$HTML"
-
-echo "[7/18] 街並みの配置・交差鉄道 ..."
-node tools/verify_city.js "$HTML"
-
-echo "[8/18] 照明と影 ..."
-node tools/verify_light.js "$HTML"
-
-echo "[9/18] 撮影モード(時刻・季節・カメラ) ..."
-node tools/verify_cine.js "$HTML"
-
-# ⑩ は実際に描いた画素を v4 の照合ツールで測る。ブラウザ(Playwright)と three.min.js が要るので、
-#    環境変数 K8_PW(playwright-core のある node_modules)と K8_THREE を渡したときだけ走る。
-echo "[10/18] 8000系の描画 ⇄ v4 の照合(側面45項目・前面14項目) ..."
-node tools/verify_k8render.js --html "$HTML"
-
-echo "[11/18] 駅の構造(建築限界・階段とEV・駅名標・公表デザインの要点・描画の数) ..."
-node tools/verify_station.js "$HTML"
-
-# ⑫ は実際に描いて描画の呼び出し・三角形・HTMLの大きさを予算と比べる(⑩と同じく K8_PW/K8_THREE が要る)
-echo "[12/18] 描画の負荷 ⇄ 予算(tools/load_budget.json) ..."
-node tools/measure_load.js --html "$HTML" --budget tools/load_budget.json
-
-echo "[13/18] 軌道と分岐器(軌間・レールの高さ・まくらぎ・締結装置・分岐器の部品・道床・車止め) ..."
-node tools/verify_track.js "$HTML"
-
-echo "[14/18] 9000系の実ジオメトリ ⇄ 公表諸元(車体・扉間の窓・前面の非常扉・表示器・パンタ) ..."
-node tools/verify_car9.js "$HTML"
-
-echo "[15/18] 9000系の描画(帯・幕板・窓・前面のアイボリーと黒・灯火・表示器) ..."
-node tools/verify_k9render.js --html "$HTML"
-
-# ⑯ は航空写真を実際に描いて、地理院タイル(検証側が別に読む)と画素で位置を合わせる(⑩と同じく K8_PW/K8_THREE が要る。
-#    地理院タイルに繋がらない環境では、繋がらないときの振る舞いだけを見て、位置合わせは SKIP)
-echo "[16/18] 航空写真の描画(地理院タイルとの位置合わせ・繋がらないとき・ON/OFF) ..."
-node tools/verify_ortho.js --html "$HTML"
-
-# ⑰ は建物の外装のシェーダを実際に描いて、⑦が使う検証用の式 bldFacadeAt と画素ごとに比べる(⑩と同じく K8_PW/K8_THREE が要る)
-echo "[17/18] 建物の外装のシェーダ ⇄ 検証用の式(画素で) ..."
-node tools/verify_facade.js --html "$HTML"
-
-# ⑱ は井の頭線(京王1000系 1751F)・世田谷線(東急300系 304F)の形と編成を公表値と写真の実測(reference/xtrains)と照らす(2026-11)
-echo "[18/18] 交差鉄道の車両(1000系・300系)の形と編成 ⇄ 公表値と写真の実測 ..."
-node tools/verify_xcar.js "$HTML"
-
-echo ""
-echo "==== ALL CHECKPOINTS PASSED ===="
+exec python3 tools/verify_all.py "$@"

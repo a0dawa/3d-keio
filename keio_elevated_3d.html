@@ -5122,6 +5122,25 @@ for(const s of STA){
    ハンガ=近くだけ。電線は区画ごとに1本の LineSegments(線路の本数によらず描画の呼び出しは一定)。 */
 const CAT={STAG:0.20, TWIN:0.075, HANG:5.0, ARM:1.6, REACH:3.0, H1:0.20, DIAG:0.80, ST:0.95, LOW:5.17, BEND:0.06};
 const CHAINS=[], SUPS=[], POLES=[], BEAMS=[], POLE_LAMPS=[];   // 架線・支持点・柱・ビーム・柱の灯り(登録簿)
+/* 架線の引留め(2026-12 利用者指示「架線の引留め」。以前は分岐線・行き止まりの架線が端で宙に終わっていた)。実物は電線を端の先の柱・ビームへ
+   引き留める(電線の端に長幹がいしとターンバックル。張力を受ける柱は支線で支える):
+   ・引き留める端:分岐器の先端(分岐する線路が本線から離れ始める所=TURNOUTS の b の端)と、車止めの先の線路の端(BUFFERS)。区間の端は除く
+   ・分岐は在来線の「交差」の形:分岐線の電線は先端まで接触の高さで分岐線の上を通り(以前の電線と同じ直線)、先端の付近で本線の電線と交わって
+     本線の反対の側へ抜け、上がりながら引き留める所へ向かう。上げは端の先だけ(パンタが分岐線の電線に付いたまま持ち上がらない)
+   ・支えるのは 2026-12 の 25m/50m の格子(POLE_S)の点だけ(格子の外に柱を立てない)。鎖の最後の支持点 Sr から端までが ANC.DIRECT m 以内なら
+     端の外の最初の点 sQ で引き留める(Sr から sQ まで平面で1本の直線。端の節点はこの直線の上)=direct。長ければ、Sr から端の線路の中心を
+     通る直線を端の外の最初の点 sR まで延ばして本線の支持に添えて振止めで支え、次の点 sQ で引き留める=via(端の近くの sR で引き留めると、
+     電線が先端の手前で分岐線の上から外れ、パンタが電線を失う)。車止めは端から ANC.LAST m 以上先の点で引き留める
+   ・横の位置:分岐は本線(A)の中心から分岐と反対の側へ ANC.LAT[0]=1.5m(どの線路の中心からも ANC.CLR m。取れなければ 1.8・1.3m・分岐の側)、
+     車止めは線路の中心の延長
+   ・高さ:引き留める点でトロリ線はレール面+WIRE_TRO+0.5m(車止め 0.3m)、き電ちょう架線は +WIRE_CAT+0.3m(柱のブラケットの付け根より上)。
+     端の先の電線は支持点の間で直線(垂れなし)。最後の ANC.INS m は長幹がいし、その先 ANC.TB m はターンバックル
+   ・取り付け:大屋根・掘割の床版の下は梁(床版)から吊りパイプ/柱の面から ANC.POLE m(車止めは ANC.POLE_B m=線路の延長から外さない)の内なら
+     柱の面の引留金具/柱の間ならビーム(無ければ渡す)から吊りパイプ/柱より外なら外に柱を1本足して、その面かビーム。張力を受ける柱には
+     支線(柱の頂部から端の外へ 5m の床版。線路の中心から 1.7m・ホーム・屋根の下を避ける)
+   登録簿 ANCHORS・ANC_GUYS(⑥「架線の引留め」) */
+const ANC={RT:0.50, RTB:0.30, RM:0.30, LAT:[1.5,1.8,1.3], CLR:1.35, INS:0.95, TB:0.40, FACE:0.17, POLE:0.8, POLE_B:0.15, DIRECT:5, LAST:8, SEP:0.25, GUY:[5.0,4.0,3.0], DOM:10};
+const ANCHORS=[], ANC_GUYS=[];
 const rTop=s=>railY(s)+RAIL_TOP;                               // レール面の高さ
 const chunkAt=s=>VIA_CH.find(C=>s>=C.s0&&s<C.s1)||VIA_CH[s<VIA_CH[0].s0?0:VIA_CH.length-1];
 /* 掘割を渡る物(道路橋・橋上駅舎・覆い)の下なら、その床版の下面から吊る(柱は立てない)。
@@ -5231,11 +5250,12 @@ function catBeam(C,s,o0,o1,yt,yb){
 function catWires(c){
   const N=c.nodes.map((s,k)=>{const o=c.zf(s)+c.d[k], f=frame(s,o), g=frame(s,o+1);
     return {s:s,o:o,x:f.x,z:f.z,nx:g.x-f.x,nz:g.z-f.z,y:rTop(s)};});
-  const hang=[], sag=[];
+  const hang=[], sag=[], last=N.length-2;
   for(let k=0;k<N.length-1;k++){
     const A=N[k], B=N[k+1], L=B.s-A.s;
     if(L<0.05){sag.push(0);continue;}
-    const C=chunkAt((A.s+B.s)/2), sg=WIRE_SAG*Math.min(1,(L/50)*(L/50)), n=Math.max(1,Math.ceil(L/CAT.HANG-1e-6));
+    const anc=!!c.anc&&((k===0&&!!c.anc[0])||(k===last&&!!c.anc[1]));   // 引留めへ続く径間(き電ちょう架線は端の先の電線と同じく直線)
+    const C=chunkAt((A.s+B.s)/2), sg=anc?0:WIRE_SAG*Math.min(1,(L/50)*(L/50)), n=Math.max(1,Math.ceil(L/CAT.HANG-1e-6));
     let dx=B.x-A.x, dz=B.z-A.z; const l=Math.hypot(dx,dz)||1; dx/=l; dz/=l;
     let px=-dz, pz=dx; if(px*(A.nx+B.nx)+pz*(A.nz+B.nz)<0){px=-px;pz=-pz;}
     const at=u=>[A.x+(B.x-A.x)*u, A.y+(B.y-A.y)*u, A.z+(B.z-A.z)*u], ym=u=>WIRE_CAT-4*sg*u*(1-u);
@@ -5263,9 +5283,210 @@ function poleLampAt(s){
   for(const T of TURNOUTS){ const a=Math.min(T.s,T.heel), b=Math.max(T.s,T.heel); if(s>a-POLE_LAMP_PT&&s<b+POLE_LAMP_PT) return true; }
   return false;
 }
+// 柱の横の位置:その側の最も外の線路から1.95m外(桁端の0.5m内まで)。ホームの上なら線路側の縁から1.2m以上内へ
+function catPoleOff(s,sg,W){
+  let out=0; for(const w of W) if(sg*w.zo>0) out=Math.max(out,sg*w.zo);
+  let p=s<DECK_END?Math.min(deckHalf(s,sg)-0.50,out+1.95):Math.min(cutHalf(s,sg)-0.50,out+1.95);
+  for(const pl of PLATS){
+    if(s<pl.x0-3||s>pl.x1+3) continue;
+    const lo=sg*pl.off-pl.hw, hi=sg*pl.off+pl.hw;
+    if(p>lo-0.3&&p<hi+0.3) p=(lo+1.2<hi-0.3)?lo+1.2:hi+0.5;
+  }
+  return sg*p;
+}
+/* 支持点 s の架線(W)・近い架線のまとまり(CL)・屋根・柱の位置(P)と、柱から支えるまとまり(pole)・梁から吊るまとまり(drop)。
+   組み立ての前に引留めが柱とビームの有無を見るので、先に全部の支持点で決めておく。regs=この点で振止めする引留めの電線(via。本線の支持に添える) */
+function catSite(s,chains,regs){
+  const W=[];
+  for(const c of chains){const k=c.nodes.indexOf(s); if(k>0&&k<c.nodes.length-1) W.push({c:c,zo:c.zf(s),o:c.zf(s)+c.d[k]});}
+  for(const a of (regs&&regs.get(s))||[]) W.push({c:a.c,zo:a.cA.zf(s),o:a.wR,reg:true});
+  const roof=staRoofAt(s)||cutDeckRoof(s), CL=[], pole=[], drop=[];
+  if(!W.length) return {s:s,W:W,CL:CL,roof:roof,P:null,pole:pole,drop:drop};
+  W.sort((a,b)=>a.o-b.o);
+  for(const w of W){const L=CL[CL.length-1]; if(L&&w.o-L[L.length-1].o<1.2) L.push(w); else CL.push([w]);}   // 近い架線(分岐器の付近)は1基でまとめて支える
+  const P=roof?null:{'-1':catPoleOff(s,-1,W),'1':catPoleOff(s,1,W)};
+  for(const L of CL){
+    let sgP=0;
+    if(P) for(const sg of[-1,1]){
+      const ext=sg>0?L[L.length-1]:L[0];
+      if(sg*ext.zo<=0||W.some(w=>sg*(w.zo-ext.zo)>0.01&&L.indexOf(w)<0)) continue;
+      if(Math.abs(P[sg]-ext.o)>CAT.REACH) continue;
+      sgP=sg; break;
+    }
+    if(sgP) pole.push([L,sgP]); else drop.push(L);
+  }
+  return {s:s,W:W,CL:CL,roof:roof,P:P,pole:pole,drop:drop};
+}
+/* 引留め(1):鎖 c の端(end=0 は x0・1 は x1)を引き留めるか。direct は端の外の最初の格子の点 sQ で引き留める。via(分岐で Sr〜端が
+   ANC.DIRECT m より長い)は端の外の最初の点 sR で振止めし、次の点 sQ で引き留める。車止めは端から ANC.LAST m 以上先の点 */
+function catAnchorPlan(c,end,chains){
+  const n=c.nodes.length, k=end?n-1:0, kr=end?n-2:1, E=c.nodes[k], u=end?1:-1, own=end?c.ch[c.ch.length-1]:c.ch[0];
+  if(n<3||Math.abs(E-DOM.x0)<ANC.DOM||Math.abs(E-DOM.x1)<ANC.DOM) return null;
+  let kind=null, T=null;
+  if(BUFFERS.some(b=>b.id===own.id&&Math.abs(b.end-E)<0.01)) kind='車止め';
+  else { T=TURNOUTS.find(t=>t.b===own.id&&Math.abs(t.s-E)<0.01)||null; if(T) kind='分岐'; }
+  if(!kind) return null;
+  const next=(from,m)=>{let r=null; for(const p of POLE_S) if(u*(p-from)>m&&(r===null||u*(p-r)<0)) r=p; return r;};
+  const Sr=c.nodes[kr], s1=next(E,T?0.3:ANC.LAST); if(s1===null) return null;
+  let mode='direct', sR=null, sQ=s1;
+  if(T&&u*(E-Sr)>ANC.DIRECT){ const s2=next(s1,0.3); if(s2!==null){mode='via'; sR=s1; sQ=s2;} }
+  return {c:c,end:end,k:k,kr:kr,E:E,u:u,kind:kind,T:T,own:own,cA:T?chains.find(q=>q.ch.indexOf(T.A)>=0):null,Sr:Sr,mode:mode,sR:sR,sQ:sQ,hang:[]};
+}
+/* 振止めの横の位置(via):Sr のトロリ線から端の線路の中心(偏位 0。以前の電線と同じ直線)を通る直線を sR の断面まで延ばした所。
+   sR で支えるほかの電線(本線など)から ANC.SEP m 内なら、その電線から ANC.SEP m 離す(同じ支持の金具が重ならない。端の偏位はこの直線で決まる) */
+function catAnchorReg(a,chains){
+  const c=a.c, pR=catP(a.Sr,c.zf(a.Sr)+c.d[a.kr],0), pE=catP(a.E,c.zf(a.E),0), f=frame(a.sR,0), tx=Math.cos(f.a), tz=Math.sin(f.a);
+  const dR=(pR[0]-f.x)*tx+(pR[2]-f.z)*tz, dE=(pE[0]-f.x)*tx+(pE[2]-f.z)*tz, t=dR/(dR-dE);
+  a.wR=(pR[0]+(pE[0]-pR[0])*t-f.x)*(-Math.sin(f.a))+(pR[2]+(pE[2]-pR[2])*t-f.z)*Math.cos(f.a);
+  for(const q of chains){ const k=q.nodes.indexOf(a.sR); if(k<=0||k>=q.nodes.length-1) continue;
+    const o=q.zf(a.sR)+q.d[k]; if(Math.abs(a.wR-o)<ANC.SEP) a.wR=o+(a.wR-o>0||(a.wR===o&&a.T.sg<0)?1:-1)*ANC.SEP; }
+}
+/* 引き留める点の横の位置の目安 ot:分岐は本線の中心から ANC.LAT、どの線路の中心からも ANC.CLR m。側は交差の側=via は分岐と反対の側、direct
+   (Sr が先端のすぐ近く=分岐線は本線とほぼ重なる)は Sr のトロリ線の偏位と反対の側(端の節点が線路の中心の近くを通る。同じ側だと端で 0.3m 外れた)。
+   車止めは線路の中心の延長 */
+function catAnchorOt(a){
+  if(a.kind==='車止め') return a.own.zf(a.E);
+  const s=a.sQ, zA=a.cA.zf(s), tr=TRACKS.filter(t=>s>=t.x0-0.5&&s<=t.x1+0.5).map(t=>t.zf(s));
+  const s0=a.mode==='direct'&&a.c.d[a.kr]?-Math.sign(a.c.d[a.kr]):-a.T.sg;
+  for(const sd of[s0,-s0]) for(const L of ANC.LAT){ const o=zA+sd*L; if(tr.every(z=>Math.abs(z-o)>=ANC.CLR)) return o; }
+  return zA+s0*ANC.LAT[0];
+}
+/* 引留め(2):引き留める点 sQ ごとに取り付けを決める。屋根・床版の下は吊りパイプ/柱の面から ANC.POLE m(車止めは ANC.POLE_B m)の内(間に線路が
+   無い)なら柱/柱の間ならビーム(無ければ渡す)/柱より外なら、その側の最も外の物から 0.6m 外(桁端の 0.5m 内まで)に柱を1本足し、その面か、元の柱との間のビーム */
+function catAnchorMounts(sa,R,S){
+  for(const a of R.list) a.ot=catAnchorOt(a);
+  const yr=rTop(sa), tr=TRACKS.filter(t=>sa>=t.x0-0.5&&sa<=t.x1+0.5).map(t=>t.zf(sa)), tol=a=>a.kind==='車止め'?ANC.POLE_B:ANC.POLE;
+  if(S.roof){
+    const lo=S.roof.deck?S.roof.lo:-S.roof.half+0.3, hi=S.roof.deck?S.roof.hi:S.roof.half-0.3;
+    for(const a of R.list){a.mount=S.roof.deck?'床版':'屋根'; a.om=clamp(a.ot,lo,hi); a.yb=S.roof.yb;}
+    return;
+  }
+  const P=S.P, outer={'-1':[],'1':[]};
+  for(const a of R.list){
+    a.yb=yr+BEAM_LOW;
+    let sgP=0;
+    if(P) for(const sg of[-1,1]){ const f=P[sg]-sg*ANC.FACE;
+      if(Math.abs(f-a.ot)<=tol(a)&&!tr.some(z=>(z-f)*(z-a.ot)<0)){sgP=sg; break;} }
+    if(sgP){a.mount='柱'; a.sg=sgP; a.po=P[sgP]; a.om=P[sgP]-sgP*ANC.FACE; continue;}
+    if(P&&a.ot>P[-1]+0.4&&a.ot<P[1]-0.4){a.mount='ビーム'; a.om=a.ot; a.beam=[P[-1],P[1]]; continue;}
+    outer[a.ot>(P?(P[-1]+P[1])/2:0)?1:-1].push(a);
+  }
+  for(const sg of[-1,1]){
+    const L=outer[sg]; if(!L.length) continue;
+    const dh=sa<DECK_END?deckHalf(sa,sg):cutHalf(sa,sg), ox=sg*Math.min(dh-0.5,Math.max.apply(null,L.map(a=>sg*a.ot))+0.6);
+    R.xp.push({o:ox,sg:sg});
+    for(const a of L){ const f=ox-sg*ANC.FACE;
+      if(!P||Math.abs(f-a.ot)<=tol(a)){a.mount='柱'; a.sg=sg; a.po=ox; a.om=f;}
+      else {a.mount='ビーム'; a.om=a.ot; a.beam=[Math.min(P[sg],ox),Math.max(P[sg],ox)];}
+    }
+  }
+  for(const a of R.list){
+    if(!a.beam) continue;
+    const portal=Math.abs(a.beam[0]-P[-1])<0.01&&Math.abs(a.beam[1]-P[1])<0.01;
+    if(portal&&S.drop.length) continue;                                    // 柱の間のビームは元からある
+    if(!R.beams.some(b=>Math.abs(b[0]-a.beam[0])<0.01&&Math.abs(b[1]-a.beam[1])<0.01)) R.beams.push(a.beam);
+  }
+}
+/* 引留め(3):電線の道筋。端の節点 E までは接触の高さ(鎖の電線。上げない)。direct は E の偏位を Sr のトロリ線から引き留める点 Q への直線(平面)の
+   上に置き、E から Q へ上げる。via は E の偏位を Sr から振止めの点への直線の上に置き(多くは 0=以前と同じ)、振止めまで接触の高さ、そこから Q へ上げる。
+   path=トロリ線の点の列(E〜Q)・mpath=き電ちょう架線の高さ・ss=それぞれの s。がいしとターンバックルは最後の区間の端 */
+function catAnchorGeom(a){
+  const c=a.c, k=a.k, kr=a.kr, E=a.E, sQ=a.sQ;
+  const yQT=rTop(sQ)+WIRE_TRO+(a.kind==='分岐'?ANC.RT:ANC.RTB), yQM=rTop(sQ)+WIRE_CAT+ANC.RM, pQ=catP(sQ,a.om,yQT);
+  const fE=frame(E,0), nx=-Math.sin(fE.a), nz=Math.cos(fE.a);
+  // 端の偏位:Sr のトロリ線から次に支える点(direct=Q・via=振止めの点)への直線(平面)と E の断面の交点
+  const pR=catP(a.Sr,c.zf(a.Sr)+c.d[kr],0), pN=a.mode==='via'?catP(a.sR,a.wR,0):pQ, tx=Math.cos(fE.a), tz=Math.sin(fE.a);
+  const dR=(pR[0]-fE.x)*tx+(pR[2]-fE.z)*tz, dN=(pN[0]-fE.x)*tx+(pN[2]-fE.z)*tz, t=dR/(dR-dN);
+  const dE=(pR[0]+(pN[0]-pR[0])*t-fE.x)*nx+(pR[2]+(pN[2]-pR[2])*t-fE.z)*nz-c.zf(E);
+  c.d[k]=dE;
+  const path=[catP(E,c.zf(E)+dE,rTop(E)+WIRE_TRO)], mpath=[rTop(E)+WIRE_CAT], ss=[E];
+  if(a.mode==='via'){ path.push(catP(a.sR,a.wR,rTop(a.sR)+WIRE_TRO)); mpath.push(rTop(a.sR)+WIRE_CAT); ss.push(a.sR); }
+  path.push(pQ); mpath.push(yQM); ss.push(sQ);
+  const p0=path[path.length-2], Ll=Math.hypot(pQ[0]-p0[0],pQ[1]-p0[1],pQ[2]-p0[2]);
+  Object.assign(a,{yQT:yQT,yQM:yQM,path:path,mpath:mpath,ss:ss,Ll:Ll,tW:1-(ANC.INS+ANC.TB)/Ll,tI:1-ANC.TB/Ll});
+  c.anc[a.end]=a;
+}
+/* 支線の足元:柱(s,o)から端の外(u)へ ANC.GUY m(だめなら短く)。高架は床版かケーブルトラフの蓋の上・掘割は底。線路の中心から 1.7m・
+   ホームの上・屋根と床版の下を避ける。置けなければ null */
+function catGuy(s,o,sg,u){
+  for(const D of ANC.GUY){
+    const sf=s+u*D;
+    if(sf<DOM.x0+1||sf>DOM.x1-1) continue;
+    if(staRoofAt(sf)||cutDeckRoof(sf)||staRoofAt(s+u*D/2)||cutDeckRoof(s+u*D/2)) continue;
+    const via=sf<DECK_END, dh=via?deckHalf(sf,sg):cutHalf(sf,sg);
+    let of, yf;
+    if(via){ const lid1=dh-VIA.PAR_T, lid0=lid1-0.46;                    // ケーブルトラフ(高欄の内面から 0.46m・高さ 0.26m)
+      if(Math.abs(o)>=lid0-0.16){ of=sg*clamp(Math.abs(o),lid0+0.17,lid1-0.17); yf=yTop(sf)+0.26; } else { of=o; yf=yTop(sf); } }
+    else { of=sg*Math.min(Math.abs(o),dh-CUT_W.T-0.30); yf=floorY(sf); }
+    if(PLATS.some(pl=>sf>pl.x0-1&&sf<pl.x1+1&&Math.abs(of-pl.off)<pl.hw+0.3)) continue;
+    if(TRACKS.some(t=>sf>=t.x0-0.5&&sf<=t.x1+0.5&&Math.abs(t.zf(sf)-of)<1.7)) continue;
+    return {sf:sf,of:of,yf:yf};
+  }
+  return null;
+}
+/* 引留め(4):引き留める点 s で組み立てる。足す柱・ビーム、端から先の電線とハンガ(区間ごと)、がいしとターンバックル(3条)、取付金具、支線。
+   金具・がいしは近くだけ(md)、電線と支線は区画の LineSegments。via の振止めは sR の支持(catSite)が本線の電線と一緒に支える */
+function catAnchorBuild(s,R,S,C,yr){
+  const top=yr+POLE_TOP, base=s<DECK_END?yTop(s):floorY(s), md=C.md, guyAt=[];
+  for(const x of R.xp) catPole(C,s,x.o,x.sg,base,top);                                  // 外に足す柱
+  for(const b of R.beams) catBeam(C,s,b[0],b[1],top-0.05,yr+BEAM_LOW);                   // 渡すビーム
+  for(const a of R.list){
+    const fE=frame(a.E,0), nx=-Math.sin(fE.a), nz=Math.cos(fE.a), n=a.path.length-1;
+    let Tl=null, Ml=null;
+    for(let i=0;i<n;i++){                                                                 // 端から先の電線(区間ごと。最後の区間はがいしの手前まで)
+      const p0=a.path[i], p1=a.path[i+1], m0=a.mpath[i], m1=a.mpath[i+1], t1=i===n-1?a.tW:1;
+      let dx=p1[0]-p0[0], dz=p1[2]-p0[2]; const l=Math.hypot(dx,dz)||1; dx/=l; dz/=l;
+      let px=-dz, pz=dx; if(px*nx+pz*nz<0){px=-px;pz=-pz;}
+      const Tp=t=>[p0[0]+(p1[0]-p0[0])*t, p0[1]+(p1[1]-p0[1])*t, p0[2]+(p1[2]-p0[2])*t];
+      const Mp=(t,sd)=>{const q=Tp(t); return [q[0]+px*sd*CAT.TWIN, m0+(m1-m0)*t, q[2]+pz*sd*CAT.TWIN];};
+      const Cw=chunkAt((a.ss[i]+a.ss[i+1])/2), q=Tp(t1);
+      Cw.wl.push(p0[0],p0[1],p0[2], q[0],q[1],q[2]);                                       // トロリ線
+      for(const sd of[-1,1]){const m=Mp(0,sd), mq=Mp(t1,sd); Cw.wl.push(m[0],m[1],m[2], mq[0],mq[1],mq[2]);}   // き電ちょう架線2条
+      const len=t1*Math.hypot(p1[0]-p0[0],p1[2]-p0[2]), nh=len>1.0?Math.ceil(len/CAT.HANG-1e-6):0;
+      for(let j=0;j<nh;j++){ const t=t1*(j+0.5)/nh, pt=Tp(t), y=m0+(m1-m0)*t;
+        Cw.wd.push(pt[0],y,pt[2], pt[0],pt[1],pt[2]);                                                       // ハンガ
+        Cw.wd.push(pt[0]-px*CAT.TWIN,y,pt[2]-pz*CAT.TWIN, pt[0]+px*CAT.TWIN,y,pt[2]+pz*CAT.TWIN);         // 受け
+        a.hang.push(a.ss[i]+(a.ss[i+1]-a.ss[i])*t); }
+      if(i===n-1){Tl=Tp; Ml=Mp;}
+    }
+    catIns(md,Tl(a.tW),Tl(a.tI),3); md.col(0x6e757c).tube(VD,Tl(a.tI),Tl(1),0.014,4);   // トロリ線のがいしとターンバックル
+    for(const sd of[-1,1]){ catIns(md,Ml(a.tW,sd),Ml(a.tI,sd),3); md.col(0x6e757c).tube(VD,Ml(a.tI,sd),Ml(1,sd),0.014,4); }
+    if(a.mount==='柱'){
+      md.col(0x5f666d).box(VD,s,a.om+a.sg*0.03,a.yQT-0.10,a.yQM+0.10,0.16,0.06)            // 柱の面の引留金具(縦の板)
+        .box(VD,s,a.om,a.yQM-0.025,a.yQM+0.025,0.06,2*CAT.TWIN+0.10);                    // き電ちょう架線2条の受け
+      guyAt.push([a.po,a.sg,a.u]);
+    } else {
+      md.col(0x9ba2a8).cyl(VD,s,a.om,a.yQT-0.06,a.yb,0.038,6);                              // 吊りパイプ
+      md.col(0x6a7178).box(VD,s,a.om,a.yb-0.08,a.yb,0.22,0.22);                             // 上の取付金具
+      md.col(0x5f666d).box(VD,s,a.om,a.yQM-0.025,a.yQM+0.025,0.06,2*CAT.TWIN+0.10).box(VD,s,a.om,a.yQT-0.03,a.yQT+0.03,0.08,0.06);
+      if(a.mount==='ビーム') for(const o of a.beam) guyAt.push([o,o<0?-1:1,a.u]);
+    }
+  }
+  const done=[], guys=[];
+  for(const [o,sg,u] of guyAt){                                                          // 支線(柱ごと・引く向きごとに1本)
+    if(done.some(g=>Math.abs(g[0]-o)<0.01&&g[1]===u)) continue; done.push([o,u]);
+    const g=catGuy(s,o,sg,u); if(!g) continue;
+    const yt=top-0.20, p0=catP(s,o,yt), p1=catP(g.sf,g.of,g.yf+0.20), k=0.18;
+    C.wl.push(p0[0],p0[1],p0[2], p1[0],p1[1],p1[2]);
+    md.col(0xbcc0c4).box(VD,g.sf,g.of,g.yf,g.yf+0.20,0.45,0.32);                           // 支線の基礎
+    md.col(0x5f666d).box(VD,s,o,yt-0.05,yt+0.05,0.30,0.30);                               // 柱の頂部の支線バンド
+    const si=s+(g.sf-s)*k, oi=o+(g.of-o)*k, yi=yt+(g.yf+0.20-yt)*k;
+    md.col(0xc8bfb2).box(VD,si,oi,yi-0.05,yi+0.05,0.09,0.09);                              // 玉がいし
+    const G={s:s,o:o,sg:sg,u:u,sf:g.sf,of:g.of,yf:g.yf,y0:yt,y1:g.yf+0.20};
+    ANC_GUYS.push(G); guys.push(G);
+  }
+  for(const a of R.list){
+    CHAINS[a.c.idx].anc[a.end]=ANCHORS.length;
+    ANCHORS.push({ch:a.c.idx, end:a.end, kind:a.kind, mode:a.mode, a:a.T?a.T.a:null, E:a.E, u:a.u, Sr:a.Sr, sR:a.sR, wR:a.mode==='via'?a.wR:null, sa:s,
+      mount:a.mount, om:a.om, ot:a.ot, po:a.mount==='柱'?a.po:null, beam:a.beam||null, xp:R.xp.slice(), yQT:a.yQT, yQM:a.yQM,
+      path:a.path.map(q=>q.slice()), mpath:a.mpath.slice(), ss:a.ss.slice(), Ll:a.Ll, tW:a.tW, tI:a.tI, hang:a.hang.slice(),
+      guys:guys.filter(G=>(a.mount==='柱'?Math.abs(G.o-a.po)<0.01:a.beam&&a.beam.some(o=>Math.abs(G.o-o)<0.01))&&G.u===a.u)});
+  }
+}
 function buildCatenary(){
   const chains=trackChains();
-  for(const c of chains){
+  chains.forEach((c,i)=>{
+    c.idx=i;
     c.sup=POLE_S.filter(s=>s>c.x0+0.5&&s<c.x1-0.5);
     c.nodes=[c.x0].concat(c.sup,[c.x1]);
     /* 偏位:直線では左右交互。曲線(線路が柱間の弦から膨らむ)では膨らむ側=曲線の外側へ寄せ、
@@ -5278,92 +5499,82 @@ function buildCatenary(){
       alt=-Math.sign(b);
       return Math.sign(b)*clamp(0.5*Math.abs(b)+0.1,0.15,0.25);
     });
+    c.anc=[null,null];                                 // 引留め(端ごと)
+  });
+  /* 引留め:端ごとに引き留める点を決め(via は振止めの位置も)、振止めを本線の支持に添えて全部の支持点を決めてから、
+     引き留める点ごとに取り付けと電線の道筋を決める */
+  const PL=[], REG=new Map();
+  for(const c of chains) for(const end of[0,1]){
+    const a=catAnchorPlan(c,end,chains); if(!a) continue;
+    PL.push(a);
+    if(a.mode==='via'){ catAnchorReg(a,chains); if(!REG.has(a.sR)) REG.set(a.sR,[]); REG.get(a.sR).push(a); }
+  }
+  const SITE=new Map(); for(const s of POLE_S) SITE.set(s,catSite(s,chains,REG));
+  const AT=new Map();
+  for(const a of PL){ if(!AT.has(a.sQ)) AT.set(a.sQ,{list:[],beams:[],xp:[]}); AT.get(a.sQ).list.push(a); }
+  for(const [sQ,R] of AT){ catAnchorMounts(sQ,R,SITE.get(sQ)); for(const a of R.list) catAnchorGeom(a); }
+  for(const c of chains){
     const w=catWires(c);
-    c.idx=CHAINS.length;
     CHAINS.push({ids:c.ch.map(t=>t.id), nodes:c.nodes.slice(), d:c.d.slice(), hang:w.hang, sag:w.sag, zf:c.zf,
-      twin:2*CAT.TWIN, cond:['き電ちょう架線','き電ちょう架線','トロリ線']});
+      twin:2*CAT.TWIN, cond:['き電ちょう架線','き電ちょう架線','トロリ線'], anc:[-1,-1]});
     for(const t of c.ch)
       WIRES.push({id:t.id, x0:t.x0, x1:t.x1, zf:t.zf, sup:c.sup.filter(s=>s>=t.x0&&s<=t.x1),
         nodes:c.nodes.filter(s=>s>=t.x0-1e-6&&s<=t.x1+1e-6)});
   }
   const topPrev={};                                   // 架空地線:側ごとの前の柱の頂部
   for(const s of POLE_S){
-    const W=[];
-    for(const c of chains){const k=c.nodes.indexOf(s); if(k>0&&k<c.nodes.length-1) W.push({c:c,zo:c.zf(s),o:c.zf(s)+c.d[k]});}
-    if(!W.length) continue;
-    W.sort((a,b)=>a.o-b.o);
-    const CL=[];                                      // 近い架線(分岐器の付近)は1基でまとめて支える
-    for(const w of W){const L=CL[CL.length-1]; if(L&&w.o-L[L.length-1].o<1.2) L.push(w); else CL.push([w]);}
-    const C=chunkAt(s), yr=rTop(s), roof=staRoofAt(s)||cutDeckRoof(s), P={};
-    if(!roof) for(const sg of[-1,1]){                 // 柱:その側の最も外の線路から1.95m外(桁端の0.55m内まで)
-      let out=0; for(const w of W) if(sg*w.zo>0) out=Math.max(out,sg*w.zo);
-      let p=s<DECK_END?Math.min(deckHalf(s,sg)-0.50,out+1.95):Math.min(cutHalf(s,sg)-0.50,out+1.95);
-      for(const pl of PLATS){                         // ホームの上なら線路側の縁から1.2m以上内へ
-        if(s<pl.x0-3||s>pl.x1+3) continue;
-        const lo=sg*pl.off-pl.hw, hi=sg*pl.off+pl.hw;
-        if(p>lo-0.3&&p<hi+0.3) p=(lo+1.2<hi-0.3)?lo+1.2:hi+0.5;
+    const S=SITE.get(s), C=chunkAt(s), yr=rTop(s), R=AT.get(s);
+    if(S.W.length){
+      const W=S.W, roof=S.roof, P=S.P||{};
+      for(const [L,sg] of S.pole){                     // 柱から張り出すブラケット
+        const M=L.map(w=>w.o), b=P[sg]-sg*0.17, r=catBracket(C,s,b,-sg,M,yr);
+        SUPS.push({s:s,mount:'柱',b:b,dir:-sg,M:M,ch:L.map(w=>w.c.idx),h1:r.h1,hd:r.hd,e:r.e,steady:r.steady});
       }
-      P[sg]=sg*p;
-    }
-    const drop=[];                                    // 梁から吊るまとまり
-    for(const L of CL){
-      const M=L.map(w=>w.o);
+      const drop=S.drop, yb=roof?roof.yb:yr+BEAM_LOW;
+      for(const L of drop){
+        /* 吊りパイプは、どの線路の中心からも離れる所に(パンタの通る幅に入れない)。腕は短いほど良い。
+           分岐器が重なって線路が密な所でどこにも置けなければ、梁から長幹がいしで真下へ吊る(懸垂) */
+        const M=L.map(w=>w.o), lo=roof?(roof.deck?roof.lo:-roof.half+0.3):P[-1]+0.4, hi=roof?(roof.deck?roof.hi:roof.half-0.3):P[1]-0.4;
+        let best=null;
+        for(const dir of[1,-1]) for(let a=CAT.ARM-0.2;a<CAT.REACH-0.35;a+=0.2){
+          const b=(dir>0?Math.min.apply(null,M):Math.max.apply(null,M))-dir*a;
+          if(b<lo||b>hi) continue;
+          const cl=Math.min.apply(null,W.map(w=>Math.abs(b-w.zo)));
+          let sc=Math.min(cl,2.0)-0.05*a;
+          if((!roof||roof.deck)&&PLATS.some(pl=>s>pl.x0-3&&s<pl.x1+3&&Math.abs(b-pl.off)<pl.hw+0.5)) sc-=1;   // 上屋の上は避ける
+          if(!best||sc>best.sc) best={b:b,dir:dir,sc:sc,cl:cl};
+        }
+        if(!best||best.cl<1.3){
+          for(const m of M){
+            catIns(C.md,catP(s,m,yb-0.06),catP(s,m,yr+WIRE_CAT+0.22),4);
+            C.md.col(0x6e757c).box(VD,s,m,yr+WIRE_CAT+0.01,yr+WIRE_CAT+0.22,0.05,0.26);
+            for(const sd of[-1,1]) C.md.box(VD,s,m+sd*CAT.TWIN,yr+WIRE_CAT-0.03,yr+WIRE_CAT+0.03,0.07,0.05);
+          }
+          SUPS.push({s:s,mount:roof?(roof.deck?'床版(懸垂)':'屋根(懸垂)'):'ビーム(懸垂)',M:M,ch:L.map(w=>w.c.idx),steady:[]});
+          continue;
+        }
+        C.md.col(0x9ba2a8).cyl(VD,s,best.b,yr+CAT.LOW-0.05,yb,0.038,6);         // 吊りパイプ
+        C.md.col(0x6a7178).box(VD,s,best.b,yb-0.08,yb,0.22,0.22);               // 上の取付金具
+        const r=catBracket(C,s,best.b+best.dir*0.04,best.dir,M,yr);
+        SUPS.push({s:s,mount:roof?(roof.deck?'床版':'屋根'):'ビーム',b:best.b,dir:best.dir,M:M,ch:L.map(w=>w.c.idx),
+          h1:r.h1,hd:r.hd,e:r.e,steady:r.steady,drop:[yr+CAT.LOW-0.05,yb]});
+      }
       if(!roof){
-        let done=false;
+        const base=s<DECK_END?yTop(s):floorY(s), top=yr+POLE_TOP, lit=poleLampAt(s);
         for(const sg of[-1,1]){
-          const ext=sg>0?L[L.length-1]:L[0];
-          if(sg*ext.zo<=0||W.some(w=>sg*(w.zo-ext.zo)>0.01&&L.indexOf(w)<0)) continue;
-          if(Math.abs(P[sg]-ext.o)>CAT.REACH) continue;
-          const b=P[sg]-sg*0.17, r=catBracket(C,s,b,-sg,M,yr);
-          SUPS.push({s:s,mount:'柱',b:b,dir:-sg,M:M,ch:L.map(w=>w.c.idx),h1:r.h1,hd:r.hd,e:r.e,steady:r.steady});
-          done=true; break;
+          catPole(C,s,P[sg],sg,base,top);
+          if(lit){ C.md.col(0x6a7178).box(VD,s,P[sg]-sg*0.33,yr+5.58,yr+5.64,0.06,0.32);  // 灯りの腕(駅部とポイント部だけ)
+            POLE_LAMPS.push({s:s,o:P[sg]-sg*0.55,y:yr+5.6}); }
+          const q=topPrev[sg], t=catP(s,P[sg],top+0.06);                         // 架空地線
+          // 掘割を渡る物(柱の頂部より低い床版)の下は通さない(実物は床版の下面に沿わせる)
+          const under=!!q&&CUT_DECKS.some(D=>Math.max(D.bS,D.bN)>q.s&&Math.min(D.aS,D.aN)<s&&D.bot<top+0.1);
+          if(q&&s-q.s<80&&!under){const Cq=chunkAt((q.s+s)/2); Cq.wl.push(q.p[0],q.p[1],q.p[2],t[0],t[1],t[2]);}
+          topPrev[sg]={s:s,p:t};
         }
-        if(done) continue;
+        if(drop.length) catBeam(C,s,P[-1],P[1],top-0.05,yr+BEAM_LOW);
       }
-      drop.push(L);
     }
-    const yb=roof?roof.yb:yr+BEAM_LOW;
-    for(const L of drop){
-      /* 吊りパイプは、どの線路の中心からも離れる所に(パンタの通る幅に入れない)。腕は短いほど良い。
-         分岐器が重なって線路が密な所でどこにも置けなければ、梁から長幹がいしで真下へ吊る(懸垂) */
-      const M=L.map(w=>w.o), lo=roof?(roof.deck?roof.lo:-roof.half+0.3):P[-1]+0.4, hi=roof?(roof.deck?roof.hi:roof.half-0.3):P[1]-0.4;
-      let best=null;
-      for(const dir of[1,-1]) for(let a=CAT.ARM-0.2;a<CAT.REACH-0.35;a+=0.2){
-        const b=(dir>0?Math.min.apply(null,M):Math.max.apply(null,M))-dir*a;
-        if(b<lo||b>hi) continue;
-        const cl=Math.min.apply(null,W.map(w=>Math.abs(b-w.zo)));
-        let sc=Math.min(cl,2.0)-0.05*a;
-        if((!roof||roof.deck)&&PLATS.some(pl=>s>pl.x0-3&&s<pl.x1+3&&Math.abs(b-pl.off)<pl.hw+0.5)) sc-=1;   // 上屋の上は避ける
-        if(!best||sc>best.sc) best={b:b,dir:dir,sc:sc,cl:cl};
-      }
-      if(!best||best.cl<1.3){
-        for(const m of M){
-          catIns(C.md,catP(s,m,yb-0.06),catP(s,m,yr+WIRE_CAT+0.22),4);
-          C.md.col(0x6e757c).box(VD,s,m,yr+WIRE_CAT+0.01,yr+WIRE_CAT+0.22,0.05,0.26);
-          for(const sd of[-1,1]) C.md.box(VD,s,m+sd*CAT.TWIN,yr+WIRE_CAT-0.03,yr+WIRE_CAT+0.03,0.07,0.05);
-        }
-        SUPS.push({s:s,mount:roof?(roof.deck?'床版(懸垂)':'屋根(懸垂)'):'ビーム(懸垂)',M:M,ch:L.map(w=>w.c.idx),steady:[]});
-        continue;
-      }
-      C.md.col(0x9ba2a8).cyl(VD,s,best.b,yr+CAT.LOW-0.05,yb,0.038,6);         // 吊りパイプ
-      C.md.col(0x6a7178).box(VD,s,best.b,yb-0.08,yb,0.22,0.22);               // 上の取付金具
-      const r=catBracket(C,s,best.b+best.dir*0.04,best.dir,M,yr);
-      SUPS.push({s:s,mount:roof?(roof.deck?'床版':'屋根'):'ビーム',b:best.b,dir:best.dir,M:M,ch:L.map(w=>w.c.idx),
-        h1:r.h1,hd:r.hd,e:r.e,steady:r.steady,drop:[yr+CAT.LOW-0.05,yb]});
-    }
-    if(roof) continue;
-    const base=s<DECK_END?yTop(s):floorY(s), top=yr+POLE_TOP, lit=poleLampAt(s);
-    for(const sg of[-1,1]){
-      catPole(C,s,P[sg],sg,base,top);
-      if(lit){ C.md.col(0x6a7178).box(VD,s,P[sg]-sg*0.33,yr+5.58,yr+5.64,0.06,0.32);  // 灯りの腕(駅部とポイント部だけ)
-        POLE_LAMPS.push({s:s,o:P[sg]-sg*0.55,y:yr+5.6}); }
-      const q=topPrev[sg], t=catP(s,P[sg],top+0.06);                         // 架空地線
-      // 掘割を渡る物(柱の頂部より低い床版)の下は通さない(実物は床版の下面に沿わせる)
-      const under=!!q&&CUT_DECKS.some(D=>Math.max(D.bS,D.bN)>q.s&&Math.min(D.aS,D.aN)<s&&D.bot<top+0.1);
-      if(q&&s-q.s<80&&!under){const Cq=chunkAt((q.s+s)/2); Cq.wl.push(q.p[0],q.p[1],q.p[2],t[0],t[1],t[2]);}
-      topPrev[sg]={s:s,p:t};
-    }
-    if(drop.length) catBeam(C,s,P[-1],P[1],top-0.05,yr+BEAM_LOW);
+    if(R) catAnchorBuild(s,R,S,C,yr);                  // 引留め
   }
 }
 buildTrack();      // 6a章:道床・まくらぎ・レール・分岐器
@@ -5382,7 +5593,7 @@ scene.traverse(o=>{if(o.isMesh&&o.material===MAT_FENCE) o.userData.flat=true;});
    掘割は底から立てる。形・大きさ・字の書き方は日本の鉄道の一般的な距離標(白い角柱に黒の字。1km・500m・100m の3種)からの推定
    (京王線の実物の写真と寸法は見つからなかった)。駅の中も南の線路が高欄(擁壁)に沿う駅(島式・2面4線・笹塚・八幡山・仙川)は同じく立てる。
    南がホームの駅(相対式の下高井戸・芦花公園)はホームの範囲の外へ 5m までは柱を置かない。柱は営業キロの位置から ±5m の内で、置けない所と
-   架線柱の 0.9m 内を避けた最も近い所(0・+1・−1・…・+5・−5m の順)。±5m の内に置けない所(南のホームの中ほど)は、そのホームの縁の
+   架線柱の 0.9m 内・南の支線(架線の引留め)の下を避けた最も近い所(0・+1・−1・…・+5・−5m の順)。±5m の内に置けない所(南のホームの中ほど)は、そのホームの縁の
    張出しの前面(線路の側)に白い板(0.36×0.16m。字は横書き)を貼る(縁の下の退避空間の壁は張出しに隠れて運転台から見えない)。
    全部で1つの Mesh(画像の中の升を UV で引く)。登録簿 KMPOSTS(⑥) */
 const KMPOSTS=[];
@@ -5432,7 +5643,8 @@ quietRand(()=>{
     const xk=X(k/10); let x=null;
     const ty=k%10===0?'km':(k%10===5?'half':'m100'), D=KMP[ty], txt=ty==='km'?String(k/10):(ty==='half'?'1/2':String(k%10));
     if(xk<DOM.x0+3||xk>DOM.x1-3) continue;
-    for(const d of[0,1,-1,2,-2,3,-3,4,-4,5,-5]){ const q=xk+d; if(q<DOM.x0+3||q>DOM.x1-3||blocked(q)||POLE_S.some(z=>Math.abs(z-q)<0.9)) continue; x=q; break; }
+    for(const d of[0,1,-1,2,-2,3,-3,4,-4,5,-5]){ const q=xk+d; if(q<DOM.x0+3||q>DOM.x1-3||blocked(q)||POLE_S.some(z=>Math.abs(z-q)<0.9)
+      ||ANC_GUYS.some(g=>g.of<0&&q>Math.min(g.s,g.sf)-0.9&&q<Math.max(g.s,g.sf)+0.9)) continue; x=q; break; }   // 南の支線(引留め)の下も避ける
     if(x===null){ lipPlate(k,xk,ty,txt); continue; }
     const via=x<DECK_END, wall=via?deckHalf(x,-1)-VIA.PAR_T:cutHalf(x,-1)-CUT_W.T;   // 南の高欄・擁壁の内面(線路の中心から)
     const oS=-(wall-0.005), oN=oS+D.w, rt=railY(x)+RAIL_TOP, y0=via?yTop(x)+0.26:floorY(x), y1=rt+D.top, yt=y1-D.txt;

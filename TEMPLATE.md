@@ -227,7 +227,7 @@ glTF に書き出して読み込むのではなく、**形を作るコードを 
 ### 5-1. チェックポイント(本プロジェクトの最終形)
 
 ```bash
-bash tools/verify_all.sh [対象HTML]
+bash tools/verify_all.sh [対象HTML]      # 中身は tools/verify_all.py(①の後に②〜⑱を4本ずつ並べて走らせる。--jobs 1 で順に)
 ```
 
 | # | ツール | 見るもの |
