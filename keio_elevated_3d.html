@@ -1299,6 +1299,139 @@ function wireGeo(L){
   }
   return new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(q,3));
 }
+/* 架線の近くの部品(2026-12 利用者指示「架線柱の吊架線や可動ブラケットなどもリアルにして」)。電線は1画素の線・がいしは角柱だったので、
+   カメラの近くだけ立体で重ねる:長幹がいし(笠8枚)・懸垂がいし(皿2枚)・ちょう架線の受け金具(2条/1条)・曲線引金具(蝶番と反った腕)・
+   ハンガの金具(上=2条の受け/下=イヤーと絶縁の筒)・電線(ちょう架線 φ24・トロリ線 φ16、下の面はすれて銅の色)。
+   形は種類ごとに1つで、近い物の行列だけを1つのインスタンスへ書く(描画は種類の数だけ)。線区によらずここへ登録する(catnPut・catnWire)。
+   形は三和テッキの可動ブラケットの写真と、京王 高尾山口駅の引留めの写真から(寸法は管の径 60.5mm〔公表〕との比。CREDITS.txt) */
+const CATN={L:{}, NEAR:{ins:64,disc:70,yoke2:60,yoke1:60,arm:60,ear:36,seat:36,mes:48,tro:48,pipe:130}, CELL:40, im:null, at:null, R:{mes:0.012,tro:0.008}};
+for(const k of Object.keys(CATN.NEAR)) CATN.L[k]=[];
+// 1つ置く。o=原点・X/Y=局所の x・y の向き(ワールドの単位ベクトル)・lx=x の倍率(r=y,z の倍率)。z は X×Y
+function catnPut(k,o,X,Y,lx,r){
+  lx=lx||1; r=r||1;
+  const Z=[X[1]*Y[2]-X[2]*Y[1],X[2]*Y[0]-X[0]*Y[2],X[0]*Y[1]-X[1]*Y[0]];
+  CATN.L[k].push([X[0]*lx,Y[0]*r,Z[0]*r,o[0], X[1]*lx,Y[1]*r,Z[1]*r,o[1], X[2]*lx,Y[2]*r,Z[2]*r,o[2]]);
+}
+// 2点 p0→p1 に沿って置く(局所の x が 0〜len の形を p0 から。fit なら長さを合わせる)
+function catnAlong(k,p0,p1,len,fit,r){
+  const d=[p1[0]-p0[0],p1[1]-p0[1],p1[2]-p0[2]], L=Math.hypot(d[0],d[1],d[2]); if(L<1e-4) return;
+  const X=d.map(v=>v/L), hz=Math.hypot(X[0],X[2]);
+  const Y=hz>1e-4?[-X[1]*X[0]/hz,hz,-X[1]*X[2]/hz]:[1,0,0];
+  catnPut(k,p0,X,Y,fit?L/len:1,r);
+}
+function catnWire(k,p,q){                               // 電線 p→q(5m 以下に分けて登録)
+  const n=Math.max(1,Math.ceil(Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2])/WIRE_MAX-1e-6)), at=t=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t,p[2]+(q[2]-p[2])*t];
+  for(let i=0;i<n;i++) catnAlong(k,at(i/n),at((i+1)/n),1,true,CATN.R[k]);
+}
+const catnPipe=(p,q,r)=>catnAlong('pipe',p,q,1,true,r);        // 管 p→q(半径 r。中くらいの距離まで)
+const CATN_INS=0.52, CATN_ARM=[0.95,0.13,0.20];          // がいしの長さ・曲線引金具(蝶番から電線までの横・蝶番の板の長さ・腕の下がり)
+function catnGeos(){
+  const mk=()=>{ const P=[],N=[],C=[]; let c=[1,1,1];
+    const tri=(a,b,d,na,nb,nd)=>{ const e=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], f=[d[0]-a[0],d[1]-a[1],d[2]-a[2]];
+      const x=[e[1]*f[2]-e[2]*f[1],e[2]*f[0]-e[0]*f[2],e[0]*f[1]-e[1]*f[0]], m=[na[0]+nb[0]+nd[0],na[1]+nb[1]+nd[1],na[2]+nb[2]+nd[2]];
+      if(x[0]*m[0]+x[1]*m[1]+x[2]*m[2]<0){ [b,d]=[d,b]; [nb,nd]=[nd,nb]; }
+      P.push(...a,...b,...d); N.push(...na,...nb,...nd); for(let i=0;i<3;i++) C.push(...c); };
+    const K={col(h){ const q=srgb(h); c=[q.r,q.g,q.b]; return K; },
+      lathe(o,X,Y,pf,seg){                               // o から X に沿う回転体。pf=[[x,r],…]
+        const Z=[X[1]*Y[2]-X[2]*Y[1],X[2]*Y[0]-X[0]*Y[2],X[0]*Y[1]-X[1]*Y[0]], pt=(x,r,a)=>[0,1,2].map(i=>o[i]+X[i]*x+(Y[i]*Math.cos(a)+Z[i]*Math.sin(a))*r);
+        for(let j=0;j<pf.length-1;j++){ const [x0,r0]=pf[j],[x1,r1]=pf[j+1], l=Math.hypot(x1-x0,r1-r0); if(l<1e-6) continue; const nx=(r0-r1)/l, nr=(x1-x0)/l;
+          for(let i=0;i<seg;i++){ const a=2*Math.PI*i/seg, b=2*Math.PI*(i+1)/seg, n=t=>[0,1,2].map(q=>X[q]*nx+(Y[q]*Math.cos(t)+Z[q]*Math.sin(t))*nr);
+            if(r0>1e-6) tri(pt(x0,r0,a),pt(x1,r1,a),pt(x0,r0,b),n(a),n(a),n(b));
+            if(r1>1e-6) tri(pt(x1,r1,a),pt(x1,r1,b),pt(x0,r0,b),n(a),n(b),n(b)); } }
+        return K; },
+      rod(p,q,r,seg){ const d=[q[0]-p[0],q[1]-p[1],q[2]-p[2]], L=Math.hypot(...d), X=d.map(v=>v/L), Y=Math.abs(X[2])<0.9?[0,0,1]:[1,0,0];
+        const k=X[0]*Y[0]+X[1]*Y[1]+X[2]*Y[2], y=Y.map((v,i)=>v-k*X[i]), yl=Math.hypot(...y); return K.lathe(p,X,y.map(v=>v/yl),[[0,r],[L,r]],seg||6); },
+      box(x,y,z,a,b,d){ for(let ax=0;ax<3;ax++) for(const s of[-1,1]){ const h=[a,b,d], n=[0,0,0]; n[ax]=s; const u=(ax+1)%3, v=(ax+2)%3;
+          const q=(i,j)=>{ const w=[x,y,z]; w[ax]+=s*h[ax]; w[u]+=i*h[u]; w[v]+=j*h[v]; return w; };
+          tri(q(-1,-1),q(1,-1),q(1,1),n,n,n); tri(q(-1,-1),q(1,1),q(-1,1),n,n,n); } return K; },
+      tri:tri,
+      geo(){ const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3));
+        g.setAttribute('color',new THREE.Float32BufferAttribute(C,3)); return g; } };
+    return K; };
+  const X=[1,0,0], Y=[0,1,0], O=[0,0,0], G={}, ST=0x8e928f, DK=0x5f6462, PC=0xd9d6c9;
+  { const pf=[[0.070,0.050]]; const n=8, w=(CATN_INS-0.14)/n;                     // 長幹がいし:両端の金具と笠(片側が傾き、裏は平ら)
+    for(let i=0;i<n;i++){ const x=0.070+i*w; pf.push([x+w*0.22,0.080],[x+w*0.98,0.050]); }
+    G.ins=mk().col(ST).lathe(O,X,Y,[[0,0.030],[0.02,0.054],[0.070,0.055],[0.070,0.050]],7).col(PC).lathe(O,X,Y,pf,9)
+      .col(ST).lathe(O,X,Y,[[CATN_INS-0.070,0.050],[CATN_INS-0.070,0.055],[CATN_INS-0.02,0.054],[CATN_INS,0.030]],7).geo(); }
+  { const k=mk().col(DK).rod([0,0,0],[0.95,0,0],0.013,6);                          // 懸垂がいし2枚(高尾山口の写真)。皿 φ250
+    for(const x of[0.30,0.52]) k.col(DK).lathe([x,0,0],X,Y,[[-0.075,0.018],[-0.07,0.042],[-0.01,0.048],[0,0.040]],8)
+      .col(0xc9d5dc).lathe([x,0,0],X,Y,[[-0.022,0.045],[0.004,0.112],[0.022,0.125],[0.034,0.118],[0.020,0.06],[0.026,0.02]],14);
+    G.disc=k.col(DK).box(0.10,0,0,0.05,0.022,0.030).box(0.80,0,0,0.07,0.020,0.028).geo(); }
+  const yoke=xs=>{ const k=mk().col(DK).lathe([-0.045,0,0],X,Y,[[0,0.031],[0,0.041],[0.09,0.041],[0.09,0.031]],8).box(0,0.052,0,0.030,0.016,0.030);   // 管の帯・受けの台
+    if(xs.length>1) k.box(0,0.066,0,0.105,0.008,0.026);
+    for(const x of xs) k.col(ST).box(x,0.080,0,0.018,0.012,0.075).box(x,0.104,0,0.018,0.006,0.040).col(DK).box(x+0.021,0.094,0.022,0.007,0.020,0.007).box(x-0.021,0.094,-0.022,0.007,0.020,0.007);
+    return k.geo(); };
+  G.yoke2=yoke([-0.075,0.075]); G.yoke1=yoke([0]);
+  { const [w,d,h]=CATN_ARM, k=mk().col(DK).lathe([-0.03,0,0],X,Y,[[0,0.018],[0,0.028],[0.06,0.028],[0.06,0.018]],8)                                      // 曲線引金具
+      .box(0,-d*0.5,0.020,0.022,d*0.5,0.005).box(0,-d*0.5,-0.020,0.022,d*0.5,0.005).rod([0,-d,-0.034],[0,-d,0.034],0.011,6);
+    k.col(0xa3a7a4); const q=[[0,0],[0.16,0.040],[0.38,0.050],[0.62,0.008],[0.82,-0.080],[w,-h]].map(v=>[v[0],v[1]-d,0]);
+    for(let i=0;i<q.length-1;i++) k.rod(q[i],q[i+1],0.0135,6);
+    G.arm=k.col(DK).box(w,-d-h-0.004,0,0.014,0.018,0.045).box(w-0.02,-d-h+0.004,0,0.016,0.016,0.014).geo(); }
+  G.ear=mk().col(DK).box(0,0.012,0,0.010,0.016,0.032).col(0x2a2c2e).rod([0,0.06,0],[0,0.19,0],0.011,6).geo();                                         // トロリ線のイヤーと絶縁の筒
+  G.seat=mk().col(DK).rod([-0.085,0,0],[0.085,0,0],0.007,5).box(-0.075,0.004,0,0.012,0.018,0.022).box(0.075,0.004,0,0.012,0.018,0.022).geo();         // 2条のちょう架線に渡す受け
+  const wire=(top,bot)=>{ const k=mk(), n=6; for(let i=0;i<n;i++){ const a=2*Math.PI*i/n, b=2*Math.PI*(i+1)/n, V=(x,t)=>[x,Math.cos(t),Math.sin(t)], M=t=>[0,Math.cos(t),Math.sin(t)];
+      k.col(Math.cos((a+b)/2)<-0.6?bot:top); k.tri(V(0,a),V(1,a),V(1,b),M(a),M(a),M(b)); k.tri(V(0,a),V(1,b),V(0,b),M(a),M(b),M(b)); } return k.geo(); };
+  G.pipe=mk().col(0x9da19d).lathe(O,X,Y,[[0,1],[1,1]],5).geo();
+  G.mes=wire(0x3f4a48,0x3f4a48); G.tro=wire(0x4a4541,0x9c6a48);
+  return G;
+}
+/* 登録を 40m の升に分け、インスタンスを作る(街・駅・交差鉄道の架線が出揃ってから1回)。枠の数=隣り合う升の合計の最大 */
+function catnFinish(){
+  if(CATN.im) return; CATN.im={}; CATN.cell={};
+  quietRand(()=>{ const G=catnGeos();
+    CATN.mat=mkMat('MeshPhongMaterial',{color:0xffffff,vertexColors:true,shininess:38,specular:0x2a2a2a}); staLitPatch(CATN.mat);
+    for(const k of Object.keys(CATN.L)){
+      const C=CATN.cell[k]=new Map(), m=Math.ceil(CATN.NEAR[k]/CATN.CELL); let cap=1;
+      CATN.L[k].forEach((e,i)=>{ const q=Math.floor(e[3]/CATN.CELL)+','+Math.floor(e[11]/CATN.CELL); if(!C.has(q)) C.set(q,[]); C.get(q).push(i); });
+      for(const q of C.keys()){ const [a,b]=q.split(',').map(Number); let n=0;
+        for(let i=-m-1;i<=m+1;i++) for(let j=-m-1;j<=m+1;j++) n+=(C.get((a+i)+','+(b+j))||[]).length; cap=Math.max(cap,n); }
+      const im=new THREE.InstancedMesh(G[k],CATN.mat,cap); im.count=0; im.visible=false; im.frustumCulled=false; im.name='架線の部品 '+k; im.userData.decal=true; im.userData.cap=cap;
+      scene.add(im); CATN.im[k]=im;
+    } });
+}
+const _cnM=new THREE.Matrix4();
+const _cnD=new THREE.Vector3();
+function catnDraw(){                                     // カメラが 1m 動くか 3° 向きを変えたら書き直す(lodStruct から)。カメラの後ろ(6m より後ろ)は描かない
+  if(!CATN.im) return; const c=camera.position, A=CATN.at, D=camera.getWorldDirection(_cnD), dx=+D.x||0, dy=+D.y||0, dz=+D.z||0;
+  if(A&&Math.hypot(c.x-A[0],c.y-A[1],c.z-A[2])<1&&Math.hypot(dx-A[3],dy-A[4],dz-A[5])<0.05) return; CATN.at=[c.x,c.y,c.z,dx,dy,dz];
+  for(const k of Object.keys(CATN.im)){
+    const im=CATN.im[k], C=CATN.cell[k], R=CATN.NEAR[k]*Math.min(1,LOD_STRUCT), i0=Math.floor((c.x-R)/CATN.CELL), i1=Math.floor((c.x+R)/CATN.CELL), j0=Math.floor((c.z-R)/CATN.CELL), j1=Math.floor((c.z+R)/CATN.CELL);
+    let n=0;
+    for(let i=i0;i<=i1;i++) for(let j=j0;j<=j1;j++) for(const q of C.get(i+','+j)||[]){ const e=CATN.L[k][q];
+      const ex=e[3]-c.x, ey=e[7]-c.y, ez=e[11]-c.z; if(Math.hypot(ex,ey,ez)>R||ex*dx+ey*dy+ez*dz<-6) continue;
+      _cnM.set(e[0],e[1],e[2],e[3],e[4],e[5],e[6],e[7],e[8],e[9],e[10],e[11],0,0,0,1); im.setMatrixAt(n++,_cnM); }
+    im.count=n; im.visible=n>0; im.instanceMatrix.needsUpdate=true;
+  }
+}
+/* 可動ブラケット1基の形(線路に直角な面の (o,y))。b=付け根・dir=張り出す向き・M=ちょう架線の o・T=トロリ線の高さ・Mh=ちょう架線の高さ・DG=上下の付け根の差。
+   水平パイプの上にちょう架線の受け金具、下の付け根から斜めのパイプ、その途中から下げた振止めパイプに曲線引金具(がいしは上下の付け根)。
+   戻り:T=管 [p0,p1,半径,色]・N=近くの部品 [種類,p0,向きの角,長さの倍率]・steady(検証の登録)・h1・hd・e */
+function brkShape(b,dir,M,T,Mh,DG,yk){
+  const h1=Mh-0.10, hd=h1-DG, G=0x9da19d, far=dir>0?Math.max(...M):Math.min(...M), near=dir>0?Math.min(...M):Math.max(...M);
+  const e=far+dir*0.32, dq=b+dir*Math.max(0.86,Math.abs(near-b)*0.74), Tu=[], N=[], PC=0xc9c6ba, I=CATN_INS, W=CATN_ARM;
+  const a0=b+dir*0.10;
+  Tu.push([[b+dir*0.02,h1],[a0,h1],0.020,0x5f6462],[[a0,h1],[a0+dir*I,h1],0.049,PC],[[a0+dir*I,h1],[e,h1],0.030,G]);
+  N.push(['ins',[a0,h1],[dir,0]]);
+  const dx=dq-a0, dy=h1-0.03-hd, l=Math.hypot(dx,dy), ux=dx/l, uy=dy/l, q1=[a0+ux*I,hd+uy*I];
+  Tu.push([[b+dir*0.02,hd],[a0,hd],0.020,0x5f6462],[[a0,hd],q1,0.049,PC],[q1,[dq,h1-0.03],0.0245,G]); N.push(['ins',[a0,hd],[ux,uy]]);
+  const ys=T+0.02+W[2]+W[1], tl=I+0.12, xl=a0+ux*tl, yl=hd+uy*tl, st=[], xs=[Math.abs(xl-b)];
+  for(const m of M){
+    const sd=Math.abs(m-dir*W[0]-b)>=0.60?dir:-dir, q=m-sd*W[0];                        // 蝶番は付け根の側。近すぎれば電線の先の側から引く
+    N.push(['arm',[q,ys],[sd,0]],[yk,[m,h1],[dir,0]]); xs.push(Math.abs(q-b)-0.07,Math.abs(q-b)+0.10);
+    st.push([[q,ys-W[1]],[m,T+0.02]]);
+  }
+  xs.push(Math.abs(far-b)+0.22);
+  const s0=b+dir*Math.min(...xs), s1=b+dir*Math.max(...xs);
+  Tu.push([[s0,ys],[s1,ys],0.017,G]); if(yl-ys>0.03) Tu.push([[xl,yl],[xl,ys],0.014,G]);                                  // 振止めパイプと、斜めのパイプからの吊り
+  Tu.push([[s1-dir*0.05,ys],[e-dir*0.05,h1],0.006,0x5f6462]);                                                            // 先の吊り棒
+  return {T:Tu,N:N,steady:st,h1:h1,hd:hd,e:e};
+}
+// 形の (o,y) をワールドへ:P(o,y)=[x,y,z]。管は tube(p0,p1,r,色) へ、近くの部品は登録へ
+function brkPlace(S,P,tube){
+  for(const [p,q,r,c] of S.T) tube(p,q,r,c);
+  const A=P(0,0), B=P(1,0), hl=Math.hypot(B[0]-A[0],B[2]-A[2]), H=[(B[0]-A[0])/hl,0,(B[2]-A[2])/hl];
+  for(const [k,p,u] of S.N) catnPut(k,P(p[0],p[1]),[H[0]*u[0],u[1],H[2]*u[0]],[-H[0]*u[1]*Math.sign(u[0]||1),Math.abs(u[0]),-H[2]*u[1]*Math.sign(u[0]||1)]);
+}
 // レール・ガラス・水面は Standard なので scene.environment から空を映す
 // (envMapIntensity は材質側で指定済み)。
 // 車両の塗色はジオメトリで表現(makeCar内で色指定)。旧テクスチャ方式は廃止。
@@ -1609,6 +1742,7 @@ function lodStruct(){
   if(typeof flowDraw==='function') flowDraw();    // 乗り降りの人(近い人だけ)
   if(typeof sigDraw==='function') sigDraw();      // 信号の灯(近いものだけ・色は世界時間から。10c章)
   if(typeof plazaDraw==='function') plazaDraw();  // 千歳烏山駅前広場の往復する人(10e章)
+  catnDraw();                                     // 架線の近くの部品(3b章の前)
   if(typeof clockDraw==='function') clockDraw();  // ホームの時計の針(近いものだけ)
   if(ORTHO_MGR) ORTHO_MGR.update();               // 航空写真の窓とタイル(3章・14章の前)
 }
@@ -3278,6 +3412,8 @@ const TRK={BED:1.35, BAL:1.6, BED_Y:-0.145, BAL_Y:-0.135, TIE_Y:-0.105, TIE_HW:1
 const RAIL_PF=[[0.033,0.060],[0.036,0.055],[0.036,0.022],[0.031,0.012],[0.010,0.006],[0.0075,-0.004],
                [0.0075,-0.058],[0.012,-0.066],[0.0635,-0.080],[0.0635,-0.093]];
 const RAIL_PC=[0x8d9298,0x8d9298,0x7a7d80,0x6f5c4f,0x6f5c4f,0x6f5c4f,0x6f5c4f,0x6a584b,0x5f4f44];
+const BUF={A:2.1, H:0.80, SIGN:0.40};                       // 車止め:立ち上がりの線路の端からの距離・頂部の高さ(レール面から)・標識の一辺
+const axis2=(s,k)=>{ const a=frame(s,0).a; return [Math.cos(a)*k,0,Math.sin(a)*k]; };   // 線路の向きの単位ベクトル
 const TURNOUTS=[], FROGS=[], RAILS=[], BUFFERS=[], BEDS=[];   // 分岐器・クロッシング・レール・車止め・道床の幅(登録簿)
 /* 転換する分岐器(利用者指示:待避線へ入る列車に合わせて転換)。列車が本線⇔待避線・停車線を出入りする所(A=本線・
    B=副本線/停車線)。トングレールだけ別の小さな Mesh にし、転換の量 r(0=定位・1=反位)で頂点を描き直す(fill)。
@@ -3395,8 +3531,13 @@ function buildTrack(){
     SWITCHES.push({T:T, r:0, want:0, tongues:[], lo:Math.min(T.s,T.heel)-2, hi:Math.max(T.s,T.heel)+2});
   const swOf=T=>SWITCHES.find(W=>W.T===T)||null;
   const dOpen=(T,s)=>Math.max(0,TRK.OPEN*(1-Math.abs(s-T.s)/Math.abs(T.heel-T.s)));   // 先端で TRK.OPEN 開く
+  const BUF_END=[];                                        // 行き止まり [線路, 端(0/1)]:レールは車止めの立ち上がりまで
+  for(const t of TRACKS) for(const end of[0,1]){ const e=end?t.x1:t.x0;
+    if(Math.abs(e-DOM.x0)<10||Math.abs(e-DOM.x1)<10) continue;
+    if(!TRACKS.some(u=>u!==t&&e>=u.x0-0.05&&e<=u.x1+0.05&&Math.abs(u.zf(e)-t.zf(e))<0.03)) BUF_END.push([t,end]); }
+  const bufCut=(t,end)=>BUF_END.some(q=>q[0]===t&&q[1]===end)?BUF.A:0;
   for(const t of TRACKS) for(const r of[-1,1]){
-    let iv=[[t.x0,t.x1,null]];
+    let iv=[[t.x0+bufCut(t,0),t.x1-bufCut(t,1),null]];
     for(const T of TURNOUTS){
       const ah=Math.min(T.s,T.heel), bh=Math.max(T.s,T.heel);
       const A=T.A, B=T.B, sg=T.sg, W=swOf(T);
@@ -3512,28 +3653,41 @@ function buildTrack(){
     }
   }
   // ---- 車止め:どこにもつながらない線路の端(区域の端を除く) ----
-  for(const t of TRACKS) for(const end of[0,1]){
-    const e=end?t.x1:t.x0, f=end?1:-1;
-    if(Math.abs(e-DOM.x0)<10||Math.abs(e-DOM.x1)<10) continue;
-    if(TRACKS.some(u=>u!==t&&e>=u.x0-0.05&&e<=u.x1+0.05&&Math.abs(u.zf(e)-t.zf(e))<0.03)) continue;
-    const s=e-f*2.0, o=t.zf(s), y=railY(s), C=chunkAt(s);
-    /* 古いレールを曲げて組んだ車止め(2026-12。以前は 0.8×2.6×1.1m の赤い箱だった):レールの内側に立つ柱2本・後ろへ下りる斜めの支え・
-       横の材・黄と黒の縞の横木(列車の側)・赤い板の標識。形は在来線の一般的な第1種の車止めからの推定(京王線の写真は無い) */
-    const WP=(ds,d,h)=>{const g=frame(s+f*ds,o+d);return [g.x,y+h,g.z];}, RS=0x6d5143;
-    C.mg.col(0xb9bab6).box(VD,s+f*0.55,o,y+TRK.TIE_Y,y+0.02,2.1,2.5);                       // 台のコンクリート
-    for(const d of[-0.60,0.60]){
-      C.mg.col(RS).tube(VD,WP(0,d,0),WP(0,d,1.12),0.058,4).tube(VD,WP(0,d,1.12),WP(0.22,d,1.20),0.058,4);
-      C.mg.tube(VD,WP(0.22,d,1.20),WP(1.45,d,0.04),0.058,4).tube(VD,WP(0.03,d,0.46),WP(0.92,d,0.46),0.040,4);
-    }
-    C.mg.col(RS).box(VD,s+f*0.06,o,y+0.40,y+0.50,0.09,1.30).box(VD,s+f*1.38,o,y+0.03,y+0.13,0.12,1.42);
-    C.mg.col(0xe3b91f).box(VD,s-f*0.13,o,y+0.74,y+1.04,0.16,2.10,{tag:'車止め'});            // 横木
-    C.md.col(0x26282b); for(let i=0;i<5;i++) C.md.box(VD,s-f*0.215,o-0.84+i*0.42,y+0.745,y+1.035,0.012,0.21);
-    C.md.col(0x8d9298); for(const d of[-0.60,0.60]) C.md.box(VD,s-f*0.225,o+d,y+0.86,y+0.92,0.02,0.06);   // ボルトの座
-    C.md.col(RS); for(const d of[-0.60,0.60]) C.md.box(VD,s,o+d,y+1.08,y+1.17,0.10,0.09).box(VD,s+f*0.23,o+d,y+1.15,y+1.245,0.10,0.09);   // 曲げた角の継ぎ目
-    C.md.col(0x8b939a).box(VD,s+f*0.10,o,y+1.0,y+1.62,0.05,0.05); C.md.col(0xc8322b).box(VD,s+f*0.065,o,y+1.56,y+1.88,0.02,0.32);
-    C.md.col(0xf0efe9).box(VD,s+f*0.052,o,y+1.69,y+1.75,0.01,0.26);
-    BUFFERS.push({id:t.id,s:s,end:e});
-  }
+  for(const [t,end] of BUF_END) buildBuffer(t,end);
+}
+/* 車止め(2026-12 利用者指示「車止めは海外のデザインだ。日本のにして」)。日本の第3種の車止め=走ってきた2本のレールそのものを逆U字に曲げた形
+   (京成津田沼駅の側線などの写真):ゆるく立ち上がり、頂部で折り返して急に下り、足が前へ出る。黄色に塗り、頂部どうしを細い棒でつなぐ。
+   手前のレールの上に木のまくらぎ2本、間に車止標識(黒地の正方形に、中心から四隅へ開く白い4枚)。寸法はレールの高さ・軌間との比からの目測。
+   位置は線路の端 e から:立ち上がり BUF.A・終わり e−0.3m */
+function buildBuffer(t,end){
+  const e=end?t.x1:t.x0, f=end?1:-1, sa=e-f*BUF.A, C=chunkAt(sa), md=C.md, yR=s=>railY(s)+RAIL_TOP;
+  const Q=[[0,0,0]], arc=(R,a0,a1,n)=>{ const [x,h]=Q[Q.length-1], g=a1>a0?1:-1;       // 向き a0→a1 の弧(中心は曲がる側)
+    for(let i=1;i<=n;i++){ const a=a0+(a1-a0)*i/n; Q.push([x+g*R*(Math.sin(a)-Math.sin(a0)),h-g*R*(Math.cos(a)-Math.cos(a0)),a]); } };
+  const go=L=>{ const [x,h,a]=Q[Q.length-1]; Q.push([x+L*Math.cos(a),h+L*Math.sin(a),a]); }, D=Math.PI/180;
+  arc(0.55,0,62*D,5); go((BUF.H-0.55*(1-Math.cos(62*D))-0.27*(1-Math.cos(62*D)))/Math.sin(62*D)); arc(0.27,62*D,-80*D,8);
+  go((BUF.H-0.27*(1-Math.cos(80*D))-0.12*(1-Math.cos(80*D)))/Math.sin(80*D)); arc(0.12,-80*D,0,4); go(0.42);
+  // レールの断面(頭頂面から下へ d・横 l)を道筋に沿って掃く
+  const sec=[[0.033,0],[0.036,0.038],[0.0085,0.054],[0.0075,0.118],[0.0635,0.140],[0.0635,0.153]], S=sec.map(q=>[q[0],q[1]]).concat(sec.slice().reverse().map(q=>[-q[0],q[1]]));
+  const pt=(o,q,l,d)=>{ const s=sa+f*(q[0]+Math.sin(q[2])*d), g=frame(s,o(s)+l); return [g.x,yR(s)+q[1]-Math.cos(q[2])*d,g.z]; };
+  md.col(0xd6a21f);
+  for(const r of[-1,1]){ const o=s=>t.zf(s)+r*RAIL_OFF;
+    for(let i=0;i<Q.length-1;i++) for(let k=0;k<S.length;k++){ const a=S[k], b=S[(k+1)%S.length], L=Math.hypot(b[0]-a[0],b[1]-a[1]), nl=(b[1]-a[1])/L, nd=-(b[0]-a[0])/L;
+      const A=pt(o,Q[i],a[0],a[1]), B=pt(o,Q[i],a[0]+nl*0.1,a[1]+nd*0.1);
+      md.face(VD,[A,pt(o,Q[i+1],a[0],a[1]),pt(o,Q[i+1],b[0],b[1]),pt(o,Q[i],b[0],b[1])],[B[0]-A[0],B[1]-A[1],B[2]-A[2]]); }
+    const q=Q[Q.length-1], P=S.map(v=>pt(o,q,v[0],v[1])), g=axis2(sa,f);                       // 足の先の木口
+    md.face(VD,[P[0],P[1],P[10],P[11]],g).face(VD,[P[2],P[3],P[8],P[9]],g).face(VD,[P[4],P[5],P[6],P[7]],g); }
+  const it=Q.reduce((m,q,i)=>q[1]>Q[m][1]?i:m,0), xt=Q[it][0], st=sa+f*xt, y=yR(st), o=t.zf(st);
+  md.col(0x8d7a45).tube(VD,catP(st,o-RAIL_OFF,y+BUF.H-0.12),catP(st,o+RAIL_OFF,y+BUF.H-0.12),0.014,6);   // 頂部をつなぐ棒
+  for(const [x,w] of[[-0.42,0.03],[-0.17,-0.04]]){ const s=sa+f*x, z=t.zf(s);                             // レールの上の木のまくらぎ2本
+    md.col(0x93806a).box(VD,s,z+w,yR(s),yR(s)+0.15,0.20,2.05,{yaw:x*0.06}); }
+  // 車止標識
+  const sg=sa+f*(xt-0.30), og=t.zf(sg), ys=yR(sg)+1.32, h=BUF.SIGN/2, cS=0.012, yb=railY(sg)-0.1;
+  md.col(0xb9b4a8).box(VD,sg,og,yb,ys+h-0.04,0.045,0.045);
+  md.col(0x17181a).box(VD,sg-f*0.034,og,ys-h,ys+h,2*cS,2*h);
+  md.col(0xf1f1ec); const nv=axis2(sg,-f);
+  for(const i of[-1,1]) for(const j of[-1,1]) md.face(VD,[[0,0],[0.32,0.88],[0.88,0.88],[0.88,0.32]].map(q=>catP(sg-f*(0.034+cS+0.002),og+i*q[0]*h,ys+j*q[1]*h)),nv);
+  STRUCT.push({tag:'車止め',s0:Math.min(sa,sa+f*Q[Q.length-1][0]),s1:Math.max(sa,sa+f*Q[Q.length-1][0]),o0:o-RAIL_OFF-0.064,o1:o+RAIL_OFF+0.064,y0:y,y1:y+BUF.H});
+  BUFFERS.push({id:t.id,s:st,end:e,sign:[sg,og,ys]});
 }
 /* まくらぎ1本(PCまくらぎ)。上面と線路方向の2側面(数万本を描くので、ほとんど見えない端面は作らない)。
    原点=上面の中心、長さ方向=z */
@@ -3669,6 +3823,7 @@ function xKit(g,A){
         const c0=v(a0), c1=v(a1), n=v(am), pt=(P,c)=>[P[0]+c[0]*r,P[1]+c[1]*r,P[2]+c[2]*r];
         quad(q,[pt(A0,c0),pt(B0,c0),pt(B0,c1),pt(A0,c1)],n); }
       return k;},
+    W:W, across(u){ const p=W(u,0,0), q=W(u,1,0), l=Math.hypot(q[0]-p[0],q[2]-p[2]); return [(q[0]-p[0])/l,0,(q[2]-p[2])/l]; },   // 線路に直角の向き(+v)
     rail(u0,u1,v,top){            // 頭(磨かれた金属)・腹・底部(錆)。高さ153mm
       return k.sweep(u0,u1,v,RAIL_W,MAT.rail,top-0.025,0.05).sweep(u0,u1,v,0.016,MAT.railRust,top-0.09,0.08)
               .sweep(u0,u1,v,0.127,MAT.railRust,top-0.145,0.016);},
@@ -3676,10 +3831,10 @@ function xKit(g,A){
       for(let i=0;i<us.length-1;i++){
         const a=us[i], b=us[i+1], n=Math.max(1,Math.ceil((b-a)/5-1e-6)), da=F(c,a)+dv[i], db=F(c,b)+dv[i+1], sg=sag*Math.min(1,(b-a)*(b-a)/2025);   // 垂れは柱間の2乗(45m で sag)
         const P=t=>W(a+(b-a)*t, da+(db-da)*t, ym-4*sg*t*(1-t));
-        const ta=W(a,da,yt), tb=W(b,db,yt); L.push(...ta,...tb);
+        const ta=W(a,da,yt), tb=W(b,db,yt); L.push(...ta,...tb); catnWire('tro',ta,tb); const hx=k.across((a+b)/2);
         let pv=P(0);
-        for(let j=0;j<n;j++){const q=P((j+0.5)/n); L.push(...pv,...q, q[0],q[1],q[2],q[0],yt+DY,q[2]); pv=q;}   // ハンガ(下端はトロリ線=谷の底のずれ DY も)
-        const e=P(1); L.push(...pv,...e);
+        for(let j=0;j<n;j++){const q=P((j+0.5)/n); L.push(...pv,...q, q[0],q[1],q[2],q[0],yt+DY,q[2]); catnWire('mes',pv,q); catnPut('ear',q,hx,[0,-1,0]); catnPut('ear',[q[0],yt+DY,q[2]],hx,[0,1,0]); pv=q;}   // ハンガ(下端はトロリ線=谷の底のずれ DY も)
+        const e=P(1); L.push(...pv,...e); catnWire('mes',pv,e);
       }
       return k;},
     ties(u0,u1,c,len,y){for(let u=u0+0.3;u<u1;u+=0.625){ const a=A.at(u), w=A.pos(u,F(c,u)); T.push([w.x,w.z,Math.atan2(-a.tz,a.tx),len,y+DY]); } return k;},
@@ -3833,7 +3988,7 @@ const inoKeepHalf=(u,n)=>{ const k=n<0?0:1; return Math.abs(INO.trk(k,u))+(inoIn
   for(const c of [0,1]) k.wire(CP.us,u=>INO.trk(c,u),XR.RAILTOP+XR_TRO.ino+1.0,XR.RAILTOP+XR_TRO.ino,0.25,CP.dv[c]);     // 架線(ちょう架線・トロリ線・ハンガ)
   /* 架線柱(2026-11 利用者指示「実際の物を検索してもう一段リアルに」。明大前の掘割の写真):山形鋼を組んだ四角い格子の柱2本と、上下の弦と
      斜材の平面トラスの梁(淡い緑灰の塗装)。梁から線路ごとに吊りパイプを下ろし、がいしでちょう架線を支える */
-  const RT=XR.RAILTOP, YM=RT+XR_TRO.ino+1.0, YT=YM+0.55, YB=YM+0.22;
+  const RT=XR.RAILTOP, YM=RT+XR_TRO.ino+1.0, YT=YM+1.02, YB=YM+0.68;   // 梁の下に長幹がいし(0.52m)が下がる
   const lattice=(u,v,y0,y1,w0,w1,mat)=>{ const hw=y=>w0+(w1-w0)*(y-y0)/(y1-y0), Pc=(i,j,y)=>[u+i*hw(y),v+j*hw(y),y];
     for(const i of[-1,1]) for(const j of[-1,1]) k.strut(Pc(i,j,y0),Pc(i,j,y1),0.045,mat);
     const F=[[[-1,-1],[1,-1]],[[1,-1],[1,1]],[[1,1],[-1,1]],[[-1,1],[-1,-1]]], n=Math.max(4,Math.round((y1-y0)/0.45));
@@ -3847,8 +4002,13 @@ const inoKeepHalf=(u,n)=>{ const k=n<0?0:1; return Math.abs(INO.trk(k,u))+(inoIn
     const n=Math.max(2,Math.round((q-p)/0.6));
     for(let m=0;m<=n;m++){ const a=p+(q-p)*m/n, yc=(YB+YT)/2; k.flat([uu,a,YB],[uu,a,YT],0.045,MAT_POLE_INO,[uu-1,a,yc]);        // 縦材・斜材(平鋼。梁の面=線路に直角)
       if(m<n){ const b=p+(q-p)*(m+1)/n; k.flat([uu,m%2?a:b,YB],[uu,m%2?b:a,YT],0.045,MAT_POLE_INO,[uu-1,(a+b)/2,yc]); } }
-    for(const c of[0,1]){ const v=INO.trk(c,uu)+CP.dv[c][ip];   // 架線の偏位(k.wire の支持点 ip の側)と同じ所                                        // 吊りパイプ・がいし
-      k.pipe([uu,v,YB],[uu,v,YM+0.28],0.05,MAT_POLE_INO,6).piece(uu,v,.12,.12,MAT.wall,YM+0.19,0.18); }
+    for(const c of[0,1]){ const v=INO.trk(c,uu)+CP.dv[c][ip], X=k.across(uu), sg=c?1:-1, yi=YM+0.10, Yt=RT+XR_TRO.ino;   // 架線の偏位(k.wire の支持点 ip の側)と同じ所
+      const PP=(v0,y0,v1,y1,r)=>catnPipe(k.W(uu,v0,y0),k.W(uu,v1,y1),r);
+      PP(v,YB,v,yi+CATN_INS,0.025); PP(v,yi+CATN_INS,v,yi,0.048);                 // 梁から長幹がいしでちょう架線を吊る
+      catnPut('ins',k.W(uu,v,yi+CATN_INS),[0,-1,0],X); catnPut('yoke1',k.W(uu,v,yi),X,[0,-1,0]);
+      const W0=CATN_ARM, ys=Yt+0.02+W0[1]+W0[2], vd=v+sg*1.50, q=v+sg*W0[0];                                                     // 外側に下げたパイプから、がいしと振止めパイプ・曲線引金具
+      PP(vd,YB,vd,ys-0.10,0.038); PP(vd-sg*0.04,ys,vd-sg*0.40,ys,0.048); PP(vd-sg*0.40,ys,q-sg*0.12,ys,0.017);
+      catnPut('ins',k.W(uu,vd-sg*0.04,ys),X.map(x=>-sg*x),[0,1,0],0.36/CATN_INS,0.9); catnPut('arm',k.W(uu,q,ys),X.map(x=>-sg*x),[0,1,0]); }
   }
   // ホームは上下で段違い(緯度の実測・各110m):上り=東が南寄り/下り=西が北寄り。上屋は縁の 0.3m 内から背面の 0.4m 外まで
   for(const [c,pl] of [[1,INO_PLAT.up],[0,INO_PLAT.dn]]){
@@ -3879,10 +4039,10 @@ const setaXO=u=>{ const t=clamp((u-SETA_XO[0])/(SETA_XO[1]-SETA_XO[0]),0,1), f=t
     for(let ip=1;ip<CP.us.length-1;ip++) for(const c of[0,1]){
       const u=CP.us[ip], sg=c?1:-1, v0=SETA.trk(c,u)+sg*1.9, vt=SETA.trk(c,u)+CP.dv[c][ip];
       k.pipe([u,v0,0],[u,v0,YTOP],0.26,MAT.pole,10).pipe([u,v0,YTOP],[u,v0,YTOP+0.04],0.30,MAT.pole,10)          // 鋼管柱と頂部
-       .piece(u,v0,.6,.6,MAT.wall,0.2,0.4)                                                                        // 基礎
-       .pipe([u,v0,YA],[u,vt-sg*0.35,YA],0.075,MAT.pole,6)                                                      // 腕(水平)
-       .pipe([u,v0,YA-0.85],[u,(v0+vt)/2,YA],0.055,MAT.pole,6)                                                  // 斜めの支え
-       .pipe([u,vt,YA],[u,vt,YM+0.06],0.04,MAT.pole,6).piece(u,vt,.10,.10,MAT.wall,YM+0.12,0.14);               // 吊り金具・がいし
+       .piece(u,v0,.6,.6,MAT.wall,0.2,0.4);                                                                       // 基礎
+      const S=brkShape(v0-sg*0.14,-sg,[vt],RT+XR_TRO.seta,YM,0.62,'yoke1');                                      // 可動ブラケット(京王線と同じ形)
+      for(const y of[S.h1,S.hd]) k.pipe([u,v0,y-0.05],[u,v0,y+0.05],0.29,MAT.pole,8);                            // 柱のバンド
+      brkPlace(S,(o,y)=>k.W(u,o,y),(a,b,r)=>catnPipe(k.W(u,a[0],a[1]),k.W(u,b[0],b[1]),r));
     } }
   xStation(g,k,SETA,u=>{const e=SETA.trk(0,u)-SETA_PLAT.edge; return {edge:e,back:e-SETA_PLAT.w};},-1,SETA_PLAT.u,SETA_PLAT.top,[SETA_PLAT.u[0]-2,SETA_PLAT.u[1]+1],2,{w:SETA_PLAT.w,rows:[2.2]});
   k.flush();
@@ -5261,15 +5421,15 @@ for(const s of STA){
    ・トロリ線は支持点ごとに線路中心から左右200mmへ交互に振る(偏位=ジグザグ。
      パンタのすり板が一か所だけ減らないように)。支持点の間は直線(柱間では曲がらない)
    ・ハンガ(吊り線)は約5m間隔で、2条のき電ちょう架線の間の受けから吊る
-   ・支持は可動ブラケット:水平パイプ・斜めパイプ・長幹がいし・き電ちょう架線の支持金具・
-     振止め(トロリ線を横から押さえる腕。トロリ線から上り勾配にしてパンタに当てない)。
+   ・支持は可動ブラケット(2026-12 作り直し。形は brkShape=1章の後):水平パイプ・斜めパイプ・長幹がいし・パイプの上のき電ちょう架線の受け・
+     振止めパイプと曲線引金具(トロリ線を横から引く反った腕。トロリ線から上り勾配にしてパンタに当てない)。
      線路が柱に近ければ柱から張り出し、遠ければ門型のVトラスビームから吊り下げ、
      大屋根の下は屋根の梁から吊り下げる
    ・架線柱は鋼管柱(上へ細くなる)。基礎・ベースプレート・番号札・頂部の架空地線
    高さはすべてレール面から測る(車両のパンタも同じ。旧来は道床面から測っていて6cm低かった)。
    部品は5章の区画(VIA_CH)の結合ジオメトリに積む:柱・ビームの弦=常時/ブラケット・がいし・
    ハンガ=近くだけ。電線は区画ごとに1本の LineSegments(線路の本数によらず描画の呼び出しは一定)。 */
-const CAT={STAG:0.20, TWIN:0.075, HANG:5.0, ARM:1.6, REACH:3.0, H1:0.20, DIAG:0.80, ST:0.95, LOW:5.17, BEND:0.06};
+const CAT={STAG:0.20, TWIN:0.075, HANG:5.0, ARM:1.6, REACH:3.0, DIAG:0.70, BEND:0.06, JMP:3};
 const CHAINS=[], SUPS=[], POLES=[], BEAMS=[], POLE_LAMPS=[];   // 架線・支持点・柱・ビーム・柱の灯り(登録簿)
 /* 架線の引留め(2026-12 利用者指示「架線の引留め」。以前は分岐線・行き止まりの架線が端で宙に終わっていた)。実物は電線を端の先の柱・ビームへ
    引き留める(電線の端に長幹がいしとターンバックル。張力を受ける柱は支線で支える):
@@ -5324,37 +5484,19 @@ function trackChains(){
   return out;
 }
 const catP=(s,o,y)=>{const f=frame(s,o);return [f.x,y,f.z];};
-// 長幹がいし:芯と笠 n 枚。p0→p1(ワールド座標)
-function catIns(mg,p0,p1,n){
-  mg.col(0xc8bfb2).tube(VD,p0,p1,0.03,6);
-  const L=Math.hypot(p1[0]-p0[0],p1[1]-p0[1],p1[2]-p0[2]), h=0.016/L;
-  for(let k=1;k<=n;k++){
-    const t=k/(n+1), a=[], b=[];
-    for(let i=0;i<3;i++){a.push(p0[i]+(p1[i]-p0[i])*(t-h)); b.push(p0[i]+(p1[i]-p0[i])*(t+h));}
-    mg.tube(VD,a,b,0.07,6);
-  }
+// 引留めの懸垂がいし2枚(京王 高尾山口駅の写真)。遠くは棒と皿の芯、近くは catnDraw の皿。p0→p1(ワールド座標。長さ ANC.INS)
+function catDisc(mg,p0,p1){
+  const at=t=>[0,1,2].map(i=>p0[i]+(p1[i]-p0[i])*t);
+  mg.col(0x5f6462).tube(VD,p0,p1,0.012,4).col(0xc9d5dc).tube(VD,at(0.30),at(0.33),0.10,6).tube(VD,at(0.53),at(0.56),0.10,6);
+  catnAlong('disc',p0,p1,0.95,true);
 }
 /* 可動ブラケット1基。b=付け根の off(柱の面/吊りパイプ)、dir=張り出す向き(±1)、
    M=支える架線(トロリ線の真上=2条の間)の off の一覧 */
 function catBracket(C,s,b,dir,M,yr){
-  const md=C.md, h1=yr+WIRE_CAT+CAT.H1, hd=h1-CAT.DIAG;
-  const far=dir>0?Math.max.apply(null,M):Math.min.apply(null,M), near=dir>0?Math.min.apply(null,M):Math.max.apply(null,M);
-  const e=far+dir*0.25, dq=b+dir*Math.max(0.75,Math.abs(near-b)*0.72);
-  md.col(0x5f666d).box(VD,s,b+dir*0.05,h1-0.08,h1+0.08,0.15,0.10).box(VD,s,b+dir*0.05,hd-0.08,hd+0.08,0.15,0.10);
-  catIns(md,catP(s,b+dir*0.10,h1),catP(s,b+dir*0.62,h1),3);              // 水平側のがいし
-  md.col(0x9ba2a8).tube(VD,catP(s,b+dir*0.62,h1),catP(s,e,h1),0.03,6);     // 水平パイプ
-  const D0=catP(s,b+dir*0.10,hd), D1=catP(s,dq,h1), Dm=D0.map((v,i)=>v+(D1[i]-v)*0.42);
-  catIns(md,D0,Dm,2);                                                      // 斜め側のがいし
-  md.col(0x9ba2a8).tube(VD,Dm,D1,0.025,6);                                 // 斜めパイプ
-  for(const m of M){
-    md.col(0x6e757c).box(VD,s,m,yr+WIRE_CAT+0.01,h1-0.02,0.05,0.26);       // き電ちょう架線の支持金具
-    for(const sd of[-1,1]) md.box(VD,s,m+sd*CAT.TWIN,yr+WIRE_CAT-0.03,yr+WIRE_CAT+0.03,0.07,0.05);
-    const q=m-dir*CAT.ST, yl=yr+CAT.LOW, yt=yr+WIRE_TRO+0.02;
-    md.col(0x9ba2a8).tube(VD,catP(s,q,h1),catP(s,q,yl),0.017,4);           // 振止めの吊りパイプ
-    md.tube(VD,catP(s,q,yl),catP(s,m,yt),0.015,4);                          // 振止め金具(上り勾配)
-    md.col(0x5f666d).box(VD,s,m,yt-0.02,yt+0.03,0.10,0.05);                // トロリ線のイヤー
-  }
-  return {h1:h1, hd:hd, e:e, steady:M.map(m=>[[m-dir*CAT.ST,yr+CAT.LOW],[m,yr+WIRE_TRO+0.02]])};
+  const md=C.md, S=brkShape(b,dir,M,yr+WIRE_TRO,yr+WIRE_CAT,CAT.DIAG,'yoke2');
+  for(const y of[S.h1,S.hd]) md.col(0x5f666d).box(VD,s,b+dir*0.005,y-0.045,y+0.045,0.15,0.03).box(VD,s,b+dir*0.035,y-0.030,y+0.030,0.035,0.05);   // 付け根の座金と蝶番
+  brkPlace(S,(o,y)=>catP(s,o,y),(p,q,r,c)=>{ const a=catP(s,p[0],p[1]), b=catP(s,q[0],q[1]); if(r>0.022) md.col(c).tube(VD,a,b,r,6); else catnPipe(a,b,r); });   // 細い管は近くだけ
+  return {h1:S.h1, hd:S.hd, e:S.e, steady:S.steady};
 }
 /* 架線柱(2026-11 利用者指示「実際の物を検索してもう一段リアルに」):京王線の写真(八幡山の高架・地上の区間)は、山形鋼4本を角に立てて
    斜材(ラチス)でつないだ四角い格子の柱(上へ少し細くなる)。基礎・ベースプレート・アンカーのナット・番号札。角の材と水平のつなぎは遠くも、
@@ -5411,14 +5553,20 @@ function catWires(c){
     const us=[0]; for(let j=0;j<n;j++) us.push((j+0.5)/n); us.push(1);
     for(const sd of[-1,1]) for(let j=0;j<us.length-1;j++){
       const p=at(us[j]), q=at(us[j+1]), ox=px*sd*CAT.TWIN, oz=pz*sd*CAT.TWIN;
-      C.wl.push(p[0]+ox,p[1]+ym(us[j]),p[2]+oz, q[0]+ox,q[1]+ym(us[j+1]),q[2]+oz);
+      const a=[p[0]+ox,p[1]+ym(us[j]),p[2]+oz], b=[q[0]+ox,q[1]+ym(us[j+1]),q[2]+oz]; C.wl.push(...a,...b); catnWire('mes',a,b);
     }
-    {const p=at(0), q=at(1); C.wl.push(p[0],p[1]+WIRE_TRO,p[2], q[0],q[1]+WIRE_TRO,q[2]);}
+    {const p=at(0), q=at(1); p[1]+=WIRE_TRO; q[1]+=WIRE_TRO; C.wl.push(...p,...q); catnWire('tro',p,q);}
     for(let j=1;j<us.length-1;j++){
       const p=at(us[j]), y=p[1]+ym(us[j]);
       C.wd.push(p[0],y,p[2], p[0],p[1]+WIRE_TRO,p[2]);                                       // ハンガ
       C.wd.push(p[0]-px*CAT.TWIN,y,p[2]-pz*CAT.TWIN, p[0]+px*CAT.TWIN,y,p[2]+pz*CAT.TWIN);   // 受け
+      const X=[px,0,pz]; catnPut('seat',[p[0],y,p[2]],X,[0,1,0]); catnPut('ear',[p[0],p[1]+WIRE_TRO,p[2]],X,[0,1,0]);   // 金具(近く)
       hang.push(A.s+L*us[j]);
+    }
+    if(k%CAT.JMP===1&&L>20&&!anc){                                                                // き電分岐:ちょう架線からトロリ線へ弧を描いて下りる線
+      const u0=(1.0/n), J=[]; for(let i=0;i<=8;i++){ const t=i/8, q=at(u0+(1.1*t-0.45*Math.sin(Math.PI*t))/L), y0=ym(u0), sd=CAT.TWIN*(1-t)+0.10*Math.sin(Math.PI*t);
+        J.push([q[0]+px*sd,q[1]+y0+(WIRE_TRO-y0)*(t*t*(3-2*t)),q[2]+pz*sd]); }
+      for(let i=0;i<8;i++) C.wd.push(...J[i],...J[i+1]);
     }
     sag.push(sg);
   }
@@ -5589,17 +5737,19 @@ function catAnchorBuild(s,R,S,C,yr){
       const Tp=t=>[p0[0]+(p1[0]-p0[0])*t, p0[1]+(p1[1]-p0[1])*t, p0[2]+(p1[2]-p0[2])*t];
       const Mp=(t,sd)=>{const q=Tp(t); return [q[0]+px*sd*CAT.TWIN, m0+(m1-m0)*t, q[2]+pz*sd*CAT.TWIN];};
       const Cw=chunkAt((a.ss[i]+a.ss[i+1])/2), q=Tp(t1);
-      Cw.wl.push(p0[0],p0[1],p0[2], q[0],q[1],q[2]);                                       // トロリ線
-      for(const sd of[-1,1]){const m=Mp(0,sd), mq=Mp(t1,sd); Cw.wl.push(m[0],m[1],m[2], mq[0],mq[1],mq[2]);}   // き電ちょう架線2条
+      Cw.wl.push(p0[0],p0[1],p0[2], q[0],q[1],q[2]); catnWire('tro',p0,q);                 // トロリ線
+      for(const sd of[-1,1]){const m=Mp(0,sd), mq=Mp(t1,sd); Cw.wl.push(m[0],m[1],m[2], mq[0],mq[1],mq[2]); catnWire('mes',m,mq);}   // き電ちょう架線2条
       const len=t1*Math.hypot(p1[0]-p0[0],p1[2]-p0[2]), nh=len>1.0?Math.ceil(len/CAT.HANG-1e-6):0;
       for(let j=0;j<nh;j++){ const t=t1*(j+0.5)/nh, pt=Tp(t), y=m0+(m1-m0)*t;
         Cw.wd.push(pt[0],y,pt[2], pt[0],pt[1],pt[2]);                                                       // ハンガ
         Cw.wd.push(pt[0]-px*CAT.TWIN,y,pt[2]-pz*CAT.TWIN, pt[0]+px*CAT.TWIN,y,pt[2]+pz*CAT.TWIN);         // 受け
+        catnPut('seat',[pt[0],y,pt[2]],[px,0,pz],[0,1,0]); catnPut('ear',pt,[px,0,pz],[0,1,0]);
         a.hang.push(a.ss[i]+(a.ss[i+1]-a.ss[i])*t); }
       if(i===n-1){Tl=Tp; Ml=Mp;}
     }
-    catIns(md,Tl(a.tW),Tl(a.tI),3); md.col(0x6e757c).tube(VD,Tl(a.tI),Tl(1),0.014,4);   // トロリ線のがいしとターンバックル
-    for(const sd of[-1,1]){ catIns(md,Ml(a.tW,sd),Ml(a.tI,sd),3); md.col(0x6e757c).tube(VD,Ml(a.tI,sd),Ml(1,sd),0.014,4); }
+    catDisc(md,Tl(a.tW),Tl(a.tI)); md.col(0x6e757c).tube(VD,Tl(a.tI),Tl(1),0.017,6);    // トロリ線のがいしとターンバックル
+    md.col(0x5f6462).tube(VD,Ml(a.tW,-1.25),Ml(a.tW,1.25),0.022,6);                      // き電ちょう架線2条を1本にまとめる板 → がいし → ターンバックル
+    catDisc(md,Ml(a.tW,0),Ml(a.tI,0)); md.col(0x6e757c).tube(VD,Ml(a.tI,0),Ml(1,0),0.017,6);
     if(a.mount==='柱'){
       md.col(0x5f666d).box(VD,s,a.om+a.sg*0.03,a.yQT-0.10,a.yQM+0.10,0.16,0.06)            // 柱の面の引留金具(縦の板)
         .box(VD,s,a.om,a.yQM-0.025,a.yQM+0.025,0.06,2*CAT.TWIN+0.10);                    // き電ちょう架線2条の受け
@@ -5695,18 +5845,21 @@ function buildCatenary(){
         }
         if(!best||best.cl<1.3){
           for(const m of M){
-            catIns(C.md,catP(s,m,yb-0.06),catP(s,m,yr+WIRE_CAT+0.22),4);
-            C.md.col(0x6e757c).box(VD,s,m,yr+WIRE_CAT+0.01,yr+WIRE_CAT+0.22,0.05,0.26);
-            for(const sd of[-1,1]) C.md.box(VD,s,m+sd*CAT.TWIN,yr+WIRE_CAT-0.03,yr+WIRE_CAT+0.03,0.07,0.05);
+            const yi=yr+WIRE_CAT+0.10, f=frame(s,m), X=[-Math.sin(f.a),0,Math.cos(f.a)];         // 梁の金具 → 棒 → 長幹がいし → 逆さの受け
+            C.md.col(0x5f6462).box(VD,s,m,yb-0.07,yb,0.16,0.16).tube(VD,catP(s,m,yb-0.05),catP(s,m,yi+CATN_INS),0.022,6)
+              .col(0xc9c6ba).tube(VD,catP(s,m,yi+CATN_INS),catP(s,m,yi),0.049,8);
+            catnPut('ins',catP(s,m,yi+CATN_INS),[0,-1,0],X); catnPut('yoke2',catP(s,m,yi),X,[0,-1,0]);
           }
           SUPS.push({s:s,mount:roof?(roof.deck?'床版(懸垂)':'屋根(懸垂)'):'ビーム(懸垂)',M:M,ch:L.map(w=>w.c.idx),steady:[]});
           continue;
         }
-        C.md.col(0x9ba2a8).cyl(VD,s,best.b,yr+CAT.LOW-0.05,yb,0.038,6);         // 吊りパイプ
-        C.md.col(0x6a7178).box(VD,s,best.b,yb-0.08,yb,0.22,0.22);               // 上の取付金具
-        const r=catBracket(C,s,best.b+best.dir*0.04,best.dir,M,yr);
+        const yd=yr+WIRE_CAT-0.10-CAT.DIAG-0.14;
+        C.md.col(0x8f9698).cyl(VD,s,best.b,yd,yb,0.060,8);                     // 吊りパイプ(下は蓋)
+        C.md.col(0x6a7178).box(VD,s,best.b,yd-0.012,yd,0.14,0.14).box(VD,s,best.b,yb-0.025,yb,0.34,0.34)       // 下の蓋・上の板と控え板
+          .box(VD,s,best.b,yb-0.17,yb-0.025,0.30,0.014).box(VD,s,best.b,yb-0.17,yb-0.025,0.014,0.30);
+        const r=catBracket(C,s,best.b+best.dir*0.06,best.dir,M,yr);
         SUPS.push({s:s,mount:roof?(roof.deck?'床版':'屋根'):'ビーム',b:best.b,dir:best.dir,M:M,ch:L.map(w=>w.c.idx),
-          h1:r.h1,hd:r.hd,e:r.e,steady:r.steady,drop:[yr+CAT.LOW-0.05,yb]});
+          h1:r.h1,hd:r.hd,e:r.e,steady:r.steady,drop:[yd,yb]});
       }
       if(!roof){
         const base=s<DECK_END?yTop(s):floorY(s), top=yr+POLE_TOP, lit=poleLampAt(s);
@@ -7263,6 +7416,7 @@ const NIGHT=(function(){
   G.traverse(function(o){o.userData.night=true;});
   // 駅の照明の下で照らす材質:線路(道床は桁と同じ vdVC)・まくらぎ・レール・締結装置・バラスト
   for(const m of [MAT.vdVC,MAT.tie,MAT.rail,MAT.railRust,MAT.fast,MAT_BALLAST,MAT_TONGUE]) staLitPatch(m);
+  catnFinish();                                                     // 架線の近くの部品(駅の照明の材質なのでここで)
   return {group:G, set:set, stat:NIGHT_STAT};
 })();
 /* ---- コンクリートの肌(2026-12。tokyo-subway-simulator〔MIT〕の materials.ts のコンクリートの細かいむらを参考に、画像は持たず

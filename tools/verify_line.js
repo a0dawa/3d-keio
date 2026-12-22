@@ -23,6 +23,7 @@ const X = require('./stub_three')(path,
   'WIRE_CAT:WIRE_CAT,WIRE_TRO:WIRE_TRO,BEAM_LOW:BEAM_LOW,POLE_TOP:POLE_TOP,' +
   'VIA_COLS:(typeof VIA_COLS!=="undefined"?VIA_COLS:[]),STRUCT:(typeof STRUCT!=="undefined"?STRUCT:[]),' +
   'ROAD_SKIP:ROAD_SKIP,PS0:PS0,PLATS:PLATS,VIA_CH:VIA_CH,scene:scene,wireMat:wireMat,' +
+  'CATN:CATN,catnDraw:catnDraw,camera:camera,' +
   'CHAINS:(typeof CHAINS!=="undefined"?CHAINS:[]),SUPS:(typeof SUPS!=="undefined"?SUPS:[]),' +
   'POLES:(typeof POLES!=="undefined"?POLES:[]),BEAMS:(typeof BEAMS!=="undefined"?BEAMS:[]),' +
   'POLE_LAMPS:(typeof POLE_LAMPS!=="undefined"?POLE_LAMPS:[]),PSD:(typeof PSD!=="undefined"?PSD:[]),stepPSD:stepPSD,' +
@@ -515,6 +516,24 @@ if (X.TRACKS && X.WIRES) {
     }
     ok('ブラケットがパンタに当たらない', bad === null && nb > 0, '付け根≥' + CATREF.DROP_CLEAR + 'm・振止め勾配≥' + CATREF.STEADY_SLOPE,
       bad ? bad.join(' ') : '付け根' + nb + '・振止め' + ns);
+  }
+  /* 近くのブラケットの部品(2026-12 利用者指示「可動ブラケットなどもリアルにして」)。登録(CATN.L=描くインスタンスの行列)を支持点ごとに:
+     長幹がいし2本(上は水平・下は斜め上)が付け根から 0.8m 内・ちょう架線の受けの溝が電線の高さ(±0.015m)で架線の真下・曲線引金具の先がトロリ線
+     (横 ±0.02m・高さ 0〜+0.05m)で蝶番は 0.15m 以上高い。カメラを置いて数えた描く数が枠を超えない(超えると部品が欠ける) */
+  {
+    let bad = null, n = 0; const L = X.CATN.L, near = (k, p, r) => L[k].filter((e) => Math.hypot(e[3] - p[0], e[7] - p[1], e[11] - p[2]) < r), at = (e, v) => [0, 1, 2].map((i) => e[4 * i] * v[0] + e[4 * i + 1] * v[1] + e[4 * i + 2] * v[2] + e[4 * i + 3]);
+    const W = (s, o, h) => { const f = X.frame(s, o); return [f.x, X.railY(s) + X.RAIL_TOP + h, f.z]; }, dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    for (const u of X.SUPS) { const fail = (m) => { bad = bad || (u.mount + ' s=' + u.s.toFixed(0) + ' ' + m); }; n++;
+      if (u.b !== undefined) { const I = near('ins', W(u.s, u.b + 0.1 * u.dir, CATREF.TRO + 0.5), 0.8); if (I.filter((e) => Math.abs(e[4]) < 0.05).length < 1 || I.filter((e) => e[4] > 0.2).length < 1) fail('がいしが上下に無い(' + I.length + ')'); }
+      for (const m of u.M) {
+        const w = W(u.s, m, X.WIRE_CAT), sg = u.b === undefined ? -1 : 1;
+        if (!near('yoke2', w, 0.3).some((e) => dist(at(e, [0, 0.10, 0]), w) < 0.015 && Math.sign(e[5]) === sg)) fail('ちょう架線の受けが電線に無い');
+        if (u.b === undefined) continue;
+        const c = W(u.s, m, CATREF.TRO);
+        if (!near('arm', c, 1.4).some((e) => { const q = at(e, [0.95, -0.33, 0]), h = at(e, [0, -0.13, 0]); return Math.hypot(q[0] - c[0], q[2] - c[2]) < 0.02 && q[1] - c[1] > 0 && q[1] - c[1] < 0.05 && h[1] - q[1] > 0.15; })) fail('曲線引金具の先がトロリ線に無い'); } }
+    let over = null, top = 0; for (let s = X.DOM.x0; s < X.DOM.x1; s += 90) { const f = X.frame(s, 0); X.camera.position.set(f.x, X.railY(s) + 4, f.z); X.catnDraw();
+      for (const k of Object.keys(X.CATN.im)) { const im = X.CATN.im[k]; if (im.count > im.userData.cap) over = k + ' ' + im.count + '>' + im.userData.cap; if (k === 'ins') top = Math.max(top, im.count); } }
+    ok('近くのブラケットの部品', bad === null && over === null && n > 500 && top > 10, 'がいし2本・受けと曲線引金具が電線に合う・枠を超えない', bad || over || n + '支持点・がいしは同時に最大 ' + top + '本');
   }
   {
     // 架線柱:建築限界の外(線路中心から柱の面まで)/ホームの上なら線路側の縁から離す/

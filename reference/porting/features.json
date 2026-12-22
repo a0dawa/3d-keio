@@ -66,7 +66,8 @@
     {"id":"near-bogie-panto","title":"近く60mの車両だけの細かい台車とパンタグラフ(インスタンスの組を差し替える)","kind":"train","portable":"A","since":"78bf025","date":"2026-12-22","detect":["bogieNearGeo","k8PantoNear"],"verify":["④"],"doc":"近くだけの細かい形","note":"carInstReg の near に細かい形を渡すだけ。台車の寸法は形式ごとの写真で"},
     {"id":"wire-split","title":"電線を描くときだけ5m以下に切り、22mmの見かけの幅で薄める(近くの電線が消えない)","kind":"rail","portable":"A","since":"78bf025","date":"2026-12-22","detect":["wireGeo"],"verify":["⑥"],"doc":"描いた電線は5m以下に切る"},
     {"id":"xrail-station-wire","title":"交差鉄道の駅(柱・片流れの屋根・板石の床・駅名標)・砂利と、曲線で柱間を詰める架線","kind":"station","portable":"B","since":"78bf025","date":"2026-12-22","detect":["xStation","xCatPlan"],"verify":["⑱"],"doc":"交差鉄道の架線","note":"駅名標の画像 XSIGN_TEX とホームの範囲は線区ごとに"},
-    {"id":"buffer-stop-frame","title":"車止め(曲げたレールの枠と黄黒の横木)","kind":"rail","portable":"A","since":"78bf025","date":"2026-12-22","detect":["古いレールを曲げて組んだ車止め"],"verify":["⑬"],"doc":"車止めの横木"},
+    {"id":"buffer-stop-jp3","title":"車止め(日本の第3種:レールを逆U字に曲げた形・車止標識)","kind":"rail","portable":"A","since":"@@","date":"2026-12-22","detect":["buildBuffer"],"verify":["⑬"],"doc":"車止めは日本の第3種"},
+    {"id":"catenary-near-parts","title":"可動ブラケット・長幹がいし・曲線引金具・ハンガの金具と立体の電線(カメラの近くだけのインスタンス)","kind":"rail","portable":"A","since":"@@","date":"2026-12-22","detect":["catnDraw","brkShape"],"verify":["⑥","⑫"],"doc":"近くの部品"},
     {"id":"keio-only-stations","title":"京王の駅の外装・車両の形式(8000・9000系)・笹塚の留置など","kind":"keio","portable":"C","since":"131e081","date":"2026-10-09","note":"移さない(取り込み先は自分の線区の資料から作る)"}
   ]
 }

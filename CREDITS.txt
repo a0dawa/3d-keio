@@ -182,7 +182,11 @@ Copyright (c) 2026 a0とnonkyuruの駅攻略
 - 近景の作り込み(2026-12):Wikimedia Commons の写真を見て・画素で測って形を決めた(写真は同梱しない。各ファイルのページの作者・ライセンスに従う)。
   8000系の外板の筋と台車「Keio 8000 side view.JPG」「Keio 8000 bottom.JPG」「Keio-railway-8705F-20260228-152132.jpg」、9000系の台車とパンタグラフ
   「Keio 9680 bogie truck.jpg」「Keio 9000 Pantograph.JPG」、井の頭線の明大前駅「Meidaimae-Sta-Inokashira-Platform.JPG」「Meidaimae-STA Platform3-4.jpg」。
-  測った値は reference/keio9000/measured_9000.md・reference/keio8000_v4/ref/keio8000_measured_v4.md・reference/xtrains/README.md。車止めの形は一般的な形からの推定
+  測った値は reference/keio9000/measured_9000.md・reference/keio8000_v4/ref/keio8000_measured_v4.md・reference/xtrains/README.md
+- 車止めと架線の金具(2026-12):車止めの種類と第3種(レールを逆U字に曲げた形)・車止標識は「車止め」の解説と写真
+  http://www2.u-netsurf.ne.jp/~tetumiya/kurumadome.htm ・https://isok.jp/rail/term/term_ku/bufstop.htm 、可動ブラケットは三和テッキの製品の頁
+  https://www.tekki.co.jp/en/products/list/train/product_train02/ 、引留めのがいしは Wikimedia Commons「TakaosanGuchiStationTerminal2.JPG」を見て形を決めた
+  (写真は同梱しない。各ページの作者に帰属。寸法はレール・軌間・管の径との比からの目測)
 - ホームドアの意匠(2026-12):京王電鉄 ニュースリリース(2023年10月20日)
   https://www.keio.co.jp/news/update/news_release/news_release2023/nr20231020_platform.pdf ・同(2024年10月2日)
   https://www.keio.co.jp/news/update/news_release/news_release2024/pdf/nr20241002_door.pdf ・Impress Watch「京王、笹塚駅にホームドア設置」の写真
