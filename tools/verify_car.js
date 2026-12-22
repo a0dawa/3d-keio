@@ -46,7 +46,7 @@ const REF = {
   CARS_9731F: ['9731', '9031', '9081', '9531', '9131', '9581', '9681', '9231', '9281', '9781'],
   PANTO_9731F: [2, 3, 5, 8, 9],
   // 5000系・2000系(2026-12。形は⑲⑳)。車番の千の位で形式・パンタの車両・台車の中心を見分ける
-  PANTO_BY: { 8: [2, 4, 5, 8, 9], 9: [2, 3, 5, 8, 9], 5: [2, 3, 5, 8, 9], 2: [2, 3, 5, 8, 9] }, BOGIE_BY: { 8: 6.88, 9: 6.88, 5: 6.90, 2: 6.90 },
+  PANTO_BY: { 8: [2, 4, 5, 8, 9], 9: [2, 3, 5, 8, 9], 5: [2, 3, 5, 8, 9], 2: [2, 3, 5, 8, 9], 7: [2, 3, 5, 8, 9] }, BOGIE_BY: { 8: 6.88, 9: 6.88, 5: 6.90, 2: 6.90, 7: 6.88 },
   TOL: 0.01,
 };
 
@@ -365,10 +365,11 @@ const range = (pts, k) => { let lo = 1e9, hi = -1e9; for (const p of pts) { if (
     let m = 0; c.traverse((q) => { if (q.isMesh) m++; });
     const lim = cab ? MAXM.cab : o.panto ? MAXM.panto : MAXM.mid;
     if (m > lim && !badN) badN = [o.num, m + '>' + lim];
-    const ev = [].concat(pts(G.sideFit, tail, 0), cab ? pts(G.front.case, tail, 0).concat(pts(G.front.vc, tail, 0)) : [],
+    const s7 = o.series === '7000', west = tail ? o.hachi < 0 : o.hachi > 0;     // 7000系:スカートの角窓は編成の同じ側だけ=京王八王子方の先頭車は鏡像の形/避雷器は京王八王子方の端
+    const ev = [].concat(pts(G.sideFit, tail, 0), cab ? pts(G.front.case, tail, 0).concat(pts(s7 && west ? G.front.vcR : G.front.vc, tail, 0)) : [],
       o.cabR ? [] : pts(G.gang, false, -(REF.LEN / 2 + 0.25)), pts(G.under, false, 0), pts(G.ac, turn, 0),   // 三菱の冷房装置は平らな蓋の側が京王八王子方
      
-      o.panto ? pts(G.pantoBits, false, o.hachi * 5.1) : []);
+      o.panto ? pts(G.pantoBits, s7 && o.hachi < 0, o.hachi * 5.1) : []);
     const pp = cab ? G.peopleCab : G.people;
     const er = [].concat(pts(cab ? G.roomCab : G.room, tail, 0), o.crowd === null ? [] : pts(pp[(o.crowd | 0) % pp.length], tail, 0));
     n++;

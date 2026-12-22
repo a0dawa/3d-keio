@@ -401,7 +401,7 @@ Claude は地図・航空写真・自分の描画を安定して見られない�
    `front`・`panto`・`room`/`roomCab`・`light`/`lightCab`・`people`/`peopleCab`・`glass`/`glassCab`・`doorGlass`)
 7. 編成表 `K9_FORMATIONS`(`cars`・`panto`・`motor`=新宿方から何両目)
 8. `makeCar` に登録する。2026-12 から形式の登録簿 `SERIES`(`GEO`・`SP`・`SK`・`mat`・`forms`)に1行足せばよい(`k8CarSpec()` も編成名からここを引く)。
-   丸く回り込む前面・向きで左右が決まる模様は 5000・2000系(9b-2章 `K5`・`K2`・`knFrontGeos`・`uHx`)が手本
+   丸く回り込む前面・向きで左右が決まる模様は 5000・2000系(9b-2章 `K5`・`K2`・`knFrontGeos`・`uHx`)、平らな折妻・戸袋窓・横筋の外板は 7000系(9b-3章 `K7`)が手本
 9. 検証:③(諸元表 ⇄ 資料)・④(頂点を測る)・⑭(形 ⇄ 公表値・写真の実測)・⑮(描いた画素 ⇄ 写真の実測。`measure_side9.py` を自分の描画に当てて値が戻ること)
 
 共有の生成器は**諸元表を引数に取る**(`carShellGeo`・`k8InteriorGeos(cab,S)`・`k8DoorGlassGeo(S)`・`k8SideFitGeo(T)`・`k8PantoGeos(屋根,付け根)`・

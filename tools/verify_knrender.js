@@ -56,7 +56,7 @@ function findChromium() {
     const sc = new T.Scene(); sc.background = new T.Color(1, 1, 1); sc.add(new T.AmbientLight(0xffffff, 1.0));
     renderer.toneMapping = T.NoToneMapping; renderer.shadowMap.enabled = false; renderer.setPixelRatio(1);
     const cv = renderer.domElement, grab = (w, h) => { const c2 = document.createElement('canvas'); c2.width = w; c2.height = h; const x = c2.getContext('2d'); x.drawImage(cv, 0, 0); const q = x.getImageData(0, 0, w, h).data; let t = ''; for (let i = 0; i < q.length; i += 8192) t += String.fromCharCode.apply(null, q.subarray(i, i + 8192)); return { url: c2.toDataURL('image/png'), b: btoa(t) }; };   // 画素は base64 で(数の配列で返すと大きすぎてページが落ちた)
-    for (const [ser, lead, mid] of [['5000', '5731', '5181'], ['2000', '2701', '2551']]) {
+    for (const [ser, lead, mid] of [['5000', '5731', '5181'], ['2000', '2701', '2551'], ['7000', '7721', '7121']]) {
       const mk = (o) => { const c = makeCar(Object.assign({ panto: false, motor: true, hachi: -1, series: ser, sign: { kind: '特急', dest: '新宿' }, crowd: 0 }, o)); c.parent.remove(c); sc.add(c); c.visible = false; return c; };
       // 側面1:新宿方の先頭車+中間車(どちらも+x が新宿方)/側面2:中間車だけ逆向き(+x が京王八王子方)
       const L = mk({ cabF: true, num: lead, lights: 'head' }), M = mk({ num: mid }), N = mk({ num: mid, hachi: 1 }); M.position.x = N.position.x = -20;
@@ -65,6 +65,10 @@ function findChromium() {
       out[ser + 'side'] = shot(2400, 300, cam, [L, M]); out[ser + 'side2'] = shot(2400, 300, cam, [N]);
       cam = new T.OrthographicCamera(-1.6, 1.6, 2.1, -2.1, 0.3, 200); cam.position.set(30, 2.1, 0); cam.lookAt(0, 2.1, 0);
       out[ser + 'front'] = shot(480, 630, cam, [L]);
+      if (ser === '7000') {                                        // 京王八王子方の先頭車(スカートの角窓が反対の側)・扉を開けた側面
+        const Q = mk({ cabF: true, num: '7771', lights: 'tail', hachi: 1 }); out['7000front2'] = shot(480, 630, cam, [Q]);
+        setCarDoors(L, .5, -1); cam = new T.OrthographicCamera(-20, 20, 2.5, -2.5, 0.3, 200); cam.position.set(-9, 2.5, -30); cam.lookAt(-9, 2.5, 0); out['7000open'] = shot(2400, 300, cam, [L]);
+      }
     }
     return out;
   });
@@ -118,7 +122,8 @@ function findChromium() {
     const w = [0, 1].map((k) => { for (let i = k ? 479 : 0; i >= 0 && i < 480; i += k ? -1 : 1) if (mn(px(res[ser + 'front'], 480, i, Math.round((4.2 - 1.5) * 150))) < 250) return (i + (k ? 1 : 0)) / 150 - 1.6; return 9; });
     ok(T('前面:車体の幅'), Math.abs(w[1] - w[0] - 2 * R.HWB) <= 4.1 / 150, 2 * R.HWB + '±4画素(雨どい・手すりで広がらない)', (w[1] - w[0]).toFixed(3));
   }
-  console.log('=== 京王5000系・2000系の描画 ⇄ 写真の実測 ===');
+  require('./verify_k7px')(res, REF['7000'], ok, px);
+  console.log('=== 京王5000系・2000系・7000系の描画 ⇄ 写真の実測 ===');
   for (const r of rows) console.log(r[3] + '  ' + r[0] + ' | 基準 ' + r[1] + ' | ' + r[2]);
   console.log(ng ? 'RESULT: FAIL(' + ng + '項目NG)' : 'RESULT: PASS(' + rows.length + '項目)'); process.exit(ng ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

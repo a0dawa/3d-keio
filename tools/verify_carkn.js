@@ -1,6 +1,6 @@
-/* ⑲ 京王5000系・2000系の実ジオメトリ ⇄ 公表諸元と写真の実測(tools/kn_ref.js)。使い方:node tools/verify_carkn.js [html] */
+/* ⑲ 京王5000系・2000系・7000系(verify_car7.js)の実ジオメトリ ⇄ 公表諸元と写真の実測(tools/kn_ref.js)。使い方:node tools/verify_carkn.js [html] */
 const path = process.argv[2] || 'keio_elevated_3d.html';
-const X = require('./stub_three')(path, 'SERIES:SERIES,KN_WIN:KN_WIN,trains:trains,makeCar:makeCar,WIRE_TRO:WIRE_TRO,M_PASS:M_PASS,M_HL:M_HL,M_TL:M_TL,GAUGE:GAUGE');
+const X = require('./stub_three')(path, 'SERIES:SERIES,KN_WIN:KN_WIN,K7_WIN:K7_WIN,trains:trains,makeCar:makeCar,WIRE_TRO:WIRE_TRO,M_PASS:M_PASS,M_HL:M_HL,M_TL:M_TL,GAUGE:GAUGE');
 const ALL = require('./kn_ref');
 const rows = []; let ng = 0;
 const ok = (name, cond, e, g) => { if (!cond) ng++; rows.push([name, String(e), String(g), cond ? 'OK' : 'NG']); };
@@ -78,6 +78,7 @@ for (const ser of ['5000', '2000']) {
       if (m.has(X.M_PASS) !== !!want || m.has(X.M_HL) !== (l === 'head') || m.has(X.M_TL) !== (l === 'tail')) b = b || k + l; }
     ok(T('灯火と識別灯(各停以外で点く)'), !b, '4通り', b || '4通り'); }
 }
-console.log('=== 京王5000系・2000系:実ジオメトリ ⇄ 公表諸元と写真の実測 ===');
+require('./verify_car7')(X, ALL['7000'], ok, { pts, rg, f, nr, noseX });
+console.log('=== 京王5000系・2000系・7000系:実ジオメトリ ⇄ 公表諸元と写真の実測 ===');
 for (const r of rows) console.log(r[3] + '  ' + r[0] + ' | 基準 ' + r[1] + ' | ' + r[2]);
 console.log(ng ? 'RESULT: FAIL(' + ng + '項目NG)' : 'RESULT: PASS(' + rows.length + '項目)'); process.exit(ng ? 1 : 0);
