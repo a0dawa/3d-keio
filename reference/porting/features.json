@@ -68,9 +68,9 @@
     {"id":"xrail-station-wire","title":"交差鉄道の駅(柱・片流れの屋根・板石の床・駅名標)・砂利と、曲線で柱間を詰める架線","kind":"station","portable":"B","since":"78bf025","date":"2026-12-22","detect":["xStation","xCatPlan"],"verify":["⑱"],"doc":"交差鉄道の架線","note":"駅名標の画像 XSIGN_TEX とホームの範囲は線区ごとに"},
     {"id":"buffer-stop-jp3","title":"車止め(日本の第3種:レールを逆U字に曲げた形・車止標識)","kind":"rail","portable":"A","since":"ccccb8b","date":"2026-12-22","detect":["buildBuffer"],"verify":["⑬"],"doc":"車止めは日本の第3種"},
     {"id":"catenary-near-parts","title":"可動ブラケット・長幹がいし・曲線引金具・ハンガの金具と立体の電線(カメラの近くだけのインスタンス)","kind":"rail","portable":"A","since":"ccccb8b","date":"2026-12-22","detect":["catnDraw","brkShape"],"verify":["⑥","⑫"],"doc":"近くの部品"},
-    {"id":"cooler-arched-near","title":"冷房装置の写真の形(かまぼこ形・ファンの網・よろい戸。細かい形は近くだけ)","kind":"train","portable":"A","since":"@@","date":"2026-12-22","detect":["acGeoOf(o,near)"],"verify":["④","⑭","⑲"],"doc":"冷房装置","note":"形は集中式の2種類。ほかの形式は写真から kind を足す"},
-    {"id":"series-table","title":"車両の形式の登録簿 SERIES と新宿方の向き uHx(向きで決まる模様・柱・号車)","kind":"train","portable":"A","since":"@@","date":"2026-12-22","detect":["const SERIES={","uHx"],"verify":["⑲","⑳"],"doc":"京王5000系・2000系"},
-    {"id":"keio-5000-2000","title":"京王5000系・2000系(2代)の車両(丸く回り込む前面・斜めの帯・円の模様・大型窓)","kind":"train","portable":"B","since":"@@","date":"2026-12-22","detect":["knFrontGeos","KN_FRAG_MAIN"],"verify":["⑲","⑳"],"doc":"京王5000系・2000系","note":"丸い前面の作り方(knNose・knSpan・面に沿う多角形 fill)は他社の車両にも使える。寸法は形式ごとの写真で"},
+    {"id":"cooler-arched-near","title":"冷房装置の写真の形(かまぼこ形・ファンの網・よろい戸。細かい形は近くだけ)","kind":"train","portable":"A","since":"a8a0253","date":"2026-12-22","detect":["acGeoOf(o,near)"],"verify":["④","⑭","⑲"],"doc":"冷房装置","note":"形は集中式の2種類。ほかの形式は写真から kind を足す"},
+    {"id":"series-table","title":"車両の形式の登録簿 SERIES と新宿方の向き uHx(向きで決まる模様・柱・号車)","kind":"train","portable":"A","since":"a8a0253","date":"2026-12-22","detect":["const SERIES={","uHx"],"verify":["⑲","⑳"],"doc":"京王5000系・2000系"},
+    {"id":"keio-5000-2000","title":"京王5000系・2000系(2代)の車両(丸く回り込む前面・斜めの帯・円の模様・大型窓)","kind":"train","portable":"B","since":"a8a0253","date":"2026-12-22","detect":["knFrontGeos","KN_FRAG_MAIN"],"verify":["⑲","⑳"],"doc":"京王5000系・2000系","note":"丸い前面の作り方(knNose・knSpan・面に沿う多角形 fill)は他社の車両にも使える。寸法は形式ごとの写真で"},
     {"id":"keio-only-stations","title":"京王の駅の外装・車両の形式(8000・9000系)・笹塚の留置など","kind":"keio","portable":"C","since":"131e081","date":"2026-10-09","note":"移さない(取り込み先は自分の線区の資料から作る)"}
   ]
 }
