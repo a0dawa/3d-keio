@@ -288,6 +288,10 @@ const near = (L, s, w) => { let lo = 0, hi = L.length; while (lo < hi) { const m
     const b = X.BUFFERS.find((q) => q.id === t.id && Math.abs(q.end - e) < 1e-6);
     if ((!b || Math.abs(b.s - e) > 3 || b.s < t.x0 || b.s > t.x1) && !bad) bad = [t.id, 's=' + e.toFixed(1)];
   }
+  // 車止めの形(2026-12):横木はレール面から 0.7〜1.1m・両方のレールの間を越える幅。以前の 0.8×2.6×1.1m の箱ではない(厚み 0.3m 以下)
+  { const S = X.STRUCT.filter((q) => q.tag === '車止め'); let b2 = S.length === X.BUFFERS.length ? null : '横木 ' + S.length + '本';
+    for (const q of S) { const h0 = q.y0 - X.railY((q.s0 + q.s1) / 2) - X.RAIL_TOP, h1 = q.y1 - X.railY((q.s0 + q.s1) / 2) - X.RAIL_TOP; if (h0 < 0.5 || h1 > 1.2 || q.s1 - q.s0 > 0.3 || q.o1 - q.o0 < 1.6) b2 = b2 || ('横木 ' + [h0, h1, q.s1 - q.s0, q.o1 - q.o0].map((v) => v.toFixed(2)).join('/')); }
+    ok('車止めの横木', b2 === null, 'レール面から 0.5〜1.2m・厚み 0.3m 以下・幅 1.6m 以上', b2 || S.length + '本'); }
   ok('行き止まりに車止め', bad === null, '全ての行き止まり', bad ? bad.join(' ') + ' に無い' : n + '箇所');
 }
 

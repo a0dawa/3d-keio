@@ -157,6 +157,29 @@ const range = (pts, k) => { let lo = 1e9, hi = -1e9; for (const p of pts) { if (
     const want = (X.GAUGE + X.RAIL_W) / 2;
     ok('車輪の左右位置(' + nm + ')', near(yc, want, 0.003), want.toFixed(3) + 'm(軌間1372)', yc.toFixed(3) + 'm');
   }
+  /* 近く(60m)だけの細かい形の台車・パンタ(2026-12)。遠くの形と入れ替わっても動いて見えないこと:車軸の位置・踏面の下端 z=0・
+     フランジは内側だけでレール面の下 0.02〜0.035m・踏面の幅がレールの中心をまたぐ・車体の幅の内・すり板の上面=トロリ線・ホーンは舟の下へ。
+     法線が面の向き(巻き順)とそろうこと(逆だと面が抜けて細い線になった) */
+  const want = (X.GAUGE + X.RAIL_W) / 2;
+  for (const [nm, G, i, wb] of [['8000 電動', X.K8GEO, 0, REF.WB_M], ['8000 付随', X.K8GEO, 1, REF.WB_T], ['9000 電動', X.K9GEO, 0, REF.WB_M], ['9000 付随', X.K9GEO, 1, REF.WB_T]]) {
+    const p = v4pts(G.near[i]); let bad = null;
+    for (const bx of [-REF.BOGIE_X, REF.BOGIE_X]) for (const e of [-1, 1]) for (const s of [-1, 1]) {
+      const ax = bx + e * wb / 2, w = p.filter((q) => q[1] * s > 0.55 && q[1] * s < want + 0.08 && Math.abs(Math.hypot(q[0] - ax, q[2] - REF.WHEEL_R) - REF.WHEEL_R) < 1e-3).map((q) => q[1] * s);
+      if (w.length < 40 || Math.min(...w) > want - 0.03 || Math.max(...w) < want + 0.03) bad = bad || ('踏面 x' + ax.toFixed(2)); }
+    const low = p.filter((q) => q[2] < -0.001), z0 = Math.min(...low.map((q) => q[2]));
+    if (!low.length || low.some((q) => Math.abs(q[1]) > want - 0.04) || z0 < -0.035 || z0 > -0.02) bad = bad || ('フランジ ' + z0.toFixed(3));
+    const wd = Math.max(...p.map((q) => Math.abs(q[1]))); if (wd > 1.385) bad = bad || ('幅 ' + wd.toFixed(2));
+    ok('近くの台車(' + nm + ')', bad === null, '軸距' + wb + '・踏面 z0・フランジ −0.02〜−0.035・車体の幅の内', bad || '4軸8輪・フランジ ' + z0.toFixed(3) + '・半幅 ' + wd.toFixed(2));
+  }
+  { let bad = 0, n = 0; for (const G of [X.K8GEO.near[0], X.K8GEO.near[1], X.K9GEO.near[0], X.K9GEO.near[1], X.K8GEO.panto.near.frame, X.K8GEO.panto.near.base]) {
+      const P = G.attributes.position.array, N = G.attributes.normal.array;
+      for (let i = 0; i < P.length; i += 9) { const a = [P[i + 3] - P[i], P[i + 4] - P[i + 1], P[i + 5] - P[i + 2]], b = [P[i + 6] - P[i], P[i + 7] - P[i + 1], P[i + 8] - P[i + 2]];
+        const d = (a[1] * b[2] - a[2] * b[1]) * N[i] + (a[2] * b[0] - a[0] * b[2]) * N[i + 1] + (a[0] * b[1] - a[1] * b[0]) * N[i + 2]; n++; if (d < -1e-9) bad++; } }
+    ok('近くの形の面の向き', bad === 0 && n > 5000, '法線と巻き順が同じ', bad + '/' + n + '面が逆'); }
+  for (const [nm, G] of [['8000', X.K8GEO], ['9000', X.K9GEO]]) {
+    const top = range(v4pts(G.panto.near.shoe), 2)[1], f = v4pts(G.panto.near.frame), tip = f.filter((q) => Math.abs(q[1]) > 0.75), lo = Math.min(...tip.map((q) => q[2]));
+    ok('近くのパンタ(' + nm + ')', near(top, X.WIRE_TRO, 0.005) && tip.length > 20 && lo > X.WIRE_TRO - 0.45 && lo < X.WIRE_TRO - 0.2, 'すり板 ' + X.WIRE_TRO + '・ホーンの先は 0.2〜0.45m 下', top.toFixed(3) + '・' + (X.WIRE_TRO - lo).toFixed(2) + 'm 下');
+  }
 }
 
 /* ---- 3b. 前面のスカートの切り欠き(利用者指示:スカートの大きさは v4 のまま、切り欠きの深さを v4 の1.2倍) ----

@@ -8,7 +8,8 @@
 const path = process.argv[2] || 'keio_elevated_3d.html';
 const X = require('./stub_three')(path,
   'inoTrains:inoTrains,setaTrain:setaTrain,stepXRail:stepXRail,XR:XR,INO:INO,SETA:SETA,scene:scene,GAUGE_INO:GAUGE_INO,GAUGE_SETA:GAUGE_SETA,RAIL_W:RAIL_W,' +
-  'K10GEO:K10GEO,K30GEO:K30GEO,XM_WHL:XM_WHL,M_HL:M_HL,M_TL:M_TL,wireMat:wireMat');
+  'K10GEO:K10GEO,K30GEO:K30GEO,XM_WHL:XM_WHL,M_HL:M_HL,M_TL:M_TL,wireMat:wireMat,'+
+  'RAW:RAW,LAT0:LAT0,LON0:LON0,MLAT:MLAT,MLON:MLON,prjXY:prjXY');
 
 /* ---- 基準(measured_1000.md・measured_300.md から写す) ---- */
 const R10 = {
@@ -125,6 +126,26 @@ const bb = (g) => { const v = verts(g); const b = [1e9, -1e9, 1e9, -1e9, 1e9, -1
   ok('300系:編成の長さ', Math.abs(len - R30.SET_LEN) < 0.35, '公表の編成長 ' + R30.SET_LEN + 'm(連結器を除く車体の端どうし ±0.35)', len.toFixed(2) + 'm');
   ok('300系:折り返しで灯火と行先を入れ替える', rev === true, '南行きは B車が前照灯・A車が尾灯・三軒茶屋行', String(rev));
   ok('300系:下高井戸でホームの側の扉が開く', opened > 20 && sideBad === null, '停車中にホーム(西)の側だけ開く', sideBad || opened + 'コマ開いた');
+}
+/* ---- 架線:描いた電線がパンタの舟の範囲にある(2026-12。線路は RAW.rail から検証側で作った曲線) ---- */
+{
+  const xCurve = require('./xcurve.js');
+  const RT = { INO: { c: xCurve(X, X.RAW.rail.ino, 'cross'), y: 5.05 - 3.4, u: [-425, 425], a: 'トロリ線 5.05・線路の地面 -3.4' },     // 高さ:reference/xtrains の値と井の頭線の谷
+    SETA: { c: xCurve(X, X.RAW.rail.seta, 'end'), y: 4.95, u: [-365, -15], a: 'トロリ線 4.95' } };
+  // 交差鉄道の電線は細かく切った LineSegments:水平で、線路の帯の上にある線分をトロリ線とみなす
+  const segs = [];
+  const wm = []; X.scene.traverse((o) => { if (o.type === 'LineSegments' || o.isLineSegments) wm.push(o); });
+  for (const o of wm) { const at0 = o.geometry.attributes.position; if (!at0) continue; const P = at0.array; for (let i = 0; i < P.length; i += 6) if (Math.abs(P[i + 1] - P[i + 4]) < 1e-4) segs.push([P[i], P[i + 1], P[i + 2], P[i + 3], P[i + 5]]); }
+  for (const nm of ['INO', 'SETA']) {
+    const R = RT[nm], C = R.c, yw = R.y + X.XR.RAILTOP; let worst = 0, at = 0, miss = 0, n = 0;
+    const S = segs.filter((s) => Math.abs(s[1] - yw) < 0.02);
+    for (let u = R.u[0]; u <= R.u[1]; u += 5) for (const k of [0, 1]) {
+      const q0 = C.pos(u), tv = C.trackV(k, u), c = { x: q0.x + q0.nx * tv, z: q0.z + q0.nz * tv, tx: q0.nz, tz: -q0.nx }; let best = 1e9;                               // 線路に直角な断面と電線の交点の横のずれ
+      for (const s of S) { const a = (s[0] - c.x) * c.tx + (s[2] - c.z) * c.tz, b = (s[3] - c.x) * c.tx + (s[4] - c.z) * c.tz; if ((a > 0) === (b > 0) || Math.abs(a) > 30) continue;
+        const t = a / (a - b), x = s[0] + (s[3] - s[0]) * t, z = s[2] + (s[4] - s[2]) * t, d = Math.abs((x - c.x) * -c.tz + (z - c.z) * c.tx); if (d < best) best = d; }
+      n++; if (best > 5) miss++; else if (best > worst) { worst = best; at = u; } }
+    ok(nm + ':トロリ線がパンタの範囲', miss === 0 && worst < 0.36, '線路の中心から 0.36m 以内(' + R.a + ')', worst.toFixed(3) + 'm(u' + at + ')・無い所 ' + miss + '/' + n);
+  }
 }
 console.log('\nRESULT: ' + (nNg ? 'FAIL(' + nNg + '項目NG)' : 'PASS') + '  (' + nOk + ' OK)');
 process.exit(nNg ? 1 : 0);

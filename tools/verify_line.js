@@ -22,7 +22,7 @@ const X = require('./stub_three')(path,
   'KANPACHI_X:KANPACHI_X,XINGS:XINGS,' +
   'WIRE_CAT:WIRE_CAT,WIRE_TRO:WIRE_TRO,BEAM_LOW:BEAM_LOW,POLE_TOP:POLE_TOP,' +
   'VIA_COLS:(typeof VIA_COLS!=="undefined"?VIA_COLS:[]),STRUCT:(typeof STRUCT!=="undefined"?STRUCT:[]),' +
-  'ROAD_SKIP:ROAD_SKIP,PS0:PS0,PLATS:PLATS,VIA_CH:VIA_CH,' +
+  'ROAD_SKIP:ROAD_SKIP,PS0:PS0,PLATS:PLATS,VIA_CH:VIA_CH,scene:scene,wireMat:wireMat,' +
   'CHAINS:(typeof CHAINS!=="undefined"?CHAINS:[]),SUPS:(typeof SUPS!=="undefined"?SUPS:[]),' +
   'POLES:(typeof POLES!=="undefined"?POLES:[]),BEAMS:(typeof BEAMS!=="undefined"?BEAMS:[]),' +
   'POLE_LAMPS:(typeof POLE_LAMPS!=="undefined"?POLE_LAMPS:[]),PSD:(typeof PSD!=="undefined"?PSD:[]),stepPSD:stepPSD,' +
@@ -173,6 +173,12 @@ if (X.TRACKS && X.WIRES) {
     const segs = new Set();
     for (const C of X.VIA_CH) for (let i = 0; i + 5 < C.wl.length; i += 6)
       segs.add(key([C.wl[i], C.wl[i + 1], C.wl[i + 2]], [C.wl[i + 3], C.wl[i + 4], C.wl[i + 5]]));
+    // 描いた線分は 5m 以下に切ってある(2026-12。径間いっぱいの1本だと、片端が画面の遠く外にある近くの電線が描かれない)。
+    // 長さの合計は登録(C.wl・C.wd)と同じ
+    { let lr = 0, ld = 0, mx = 0; const add = (P) => { for (let i = 0; i + 5 < P.length; i += 6) { const d = Math.hypot(P[i + 3] - P[i], P[i + 4] - P[i + 1], P[i + 5] - P[i + 2]); ld += d; mx = Math.max(mx, d); } };
+      for (const C of X.VIA_CH) for (const W of [C.wl, C.wd]) for (let i = 0; i + 5 < W.length; i += 6) lr += Math.hypot(W[i + 3] - W[i], W[i + 4] - W[i + 1], W[i + 5] - W[i + 2]);
+      const xw = new Set(), seen = []; for (const g of X.scene.children) if (g.userData && g.userData.xwire === true) g.traverse((o) => xw.add(o)); X.scene.traverse((o) => { if (o.isLineSegments && o.material === X.wireMat) { const x = xw.has(o); const a = o.geometry.attributes.position; if (a && !x) { seen.push(o); add(a.array); } } });
+      ok('描いた電線は5m以下に切る', seen.length > 10 && mx < 5.1 && Math.abs(ld - lr) < lr * 0.002, '最大5.1m・長さの合計は登録と同じ', '最大' + mx.toFixed(2) + 'm・' + ld.toFixed(0) + '/' + lr.toFixed(0) + 'm'); }
     let bad = null, spans = 0;
     for (const c of X.CHAINS) {
       for (let i = 1; i < c.nodes.length - 1; i++)

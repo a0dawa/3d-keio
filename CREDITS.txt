@@ -179,6 +179,10 @@ Copyright (c) 2026 a0とnonkyuruの駅攻略
   reference/xtrains/measured_1000.md・measured_300.md):「1751 seinoukakuninshiunten.jpg」「Keio Series1000-1751.jpg」「TKK_Wakabayashi_Crossing.JPG」
   「Model_300-304_of_Tokyo_Kyuko_Kabushikigaisha.JPG」「Tokyu-EC300-3.jpg」「Jacobs_bogie_of_TKK_300.jpg」(各ファイルのページの作者・ライセンスに従う)
 - 架線柱の形(2026-11 その4):Wikimedia Commons の駅の写真(八幡山・明大前・松原・下高井戸 など。同梱しない)を見て形を決めた(寸法は推定)
+- 近景の作り込み(2026-12):Wikimedia Commons の写真を見て・画素で測って形を決めた(写真は同梱しない。各ファイルのページの作者・ライセンスに従う)。
+  8000系の外板の筋と台車「Keio 8000 side view.JPG」「Keio 8000 bottom.JPG」「Keio-railway-8705F-20260228-152132.jpg」、9000系の台車とパンタグラフ
+  「Keio 9680 bogie truck.jpg」「Keio 9000 Pantograph.JPG」、井の頭線の明大前駅「Meidaimae-Sta-Inokashira-Platform.JPG」「Meidaimae-STA Platform3-4.jpg」。
+  測った値は reference/keio9000/measured_9000.md・reference/keio8000_v4/ref/keio8000_measured_v4.md・reference/xtrains/README.md。車止めの形は一般的な形からの推定
 - ホームドアの意匠(2026-12):京王電鉄 ニュースリリース(2023年10月20日)
   https://www.keio.co.jp/news/update/news_release/news_release2023/nr20231020_platform.pdf ・同(2024年10月2日)
   https://www.keio.co.jp/news/update/news_release/news_release2024/pdf/nr20241002_door.pdf ・Impress Watch「京王、笹塚駅にホームドア設置」の写真
