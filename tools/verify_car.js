@@ -14,7 +14,7 @@
 //   使い方: node tools/verify_car.js [keio_elevated_3d.html]
 const path = process.argv[2] || 'keio_elevated_3d.html';
 const X = require('./stub_three')(path,
-  'K8:K8,K8GEO:K8GEO,K8_WIN:K8_WIN,K8_FORMATIONS:K8_FORMATIONS,K9_FORMATIONS:K9_FORMATIONS,makeCar:makeCar,' +
+  'K8:K8,K8GEO:K8GEO,K8_WIN:K8_WIN,K8_FORMATIONS:K8_FORMATIONS,K9_FORMATIONS:K9_FORMATIONS,SERIES:SERIES,makeCar:makeCar,' +
   'setCarDoors:setCarDoors,k8nose:k8nose,trains:trains,parkedCars:parkedCars,' +
   'WIRE_TRO:WIRE_TRO,RAIL_OFF:RAIL_OFF,GAUGE:GAUGE,RAIL_W:RAIL_W,RAIL_TOP:RAIL_TOP,' +
   'seatCar:seatCar,frame:frame,railY:railY,zRunDown:zRunDown,M_HL:M_HL,M_TL:M_TL,' +
@@ -40,12 +40,13 @@ const REF = {
   NOSE: [[1.80, 9.752], [2.52, 9.752], [3.09, 9.652], [3.53, 9.635], [3.71, 9.29]], NOSE_TOL: 0.035,
   BOGIE_X: 6.88, WB_M: 2.2, WB_T: 2.1, WHEEL_R: 0.43,
   AC_TOP: 4.055, AC_L: 4.38,
-  AC_FANS: 2,              // 冷房装置の凝縮器のファンの数(日立 HRB504-4 形。2026-10-12)
   PANTO_FROM_SHINJUKU: [2, 4, 5, 8, 9],                // パンタは新宿方から2・4・5・8・9両目
   CARS_8714F: ['8714', '8014', '8064', '8114', '8164', '8514', '8564', '8214', '8264', '8764'],
   // 9000系 9731F(10両。編成表の公表の並び)。パンタは デハ9000形・デハ9050形の京王八王子寄りに1基
   CARS_9731F: ['9731', '9031', '9081', '9531', '9131', '9581', '9681', '9231', '9281', '9781'],
   PANTO_9731F: [2, 3, 5, 8, 9],
+  // 5000系・2000系(2026-12。形は⑲⑳)。車番の千の位で形式・パンタの車両・台車の中心を見分ける
+  PANTO_BY: { 8: [2, 4, 5, 8, 9], 9: [2, 3, 5, 8, 9], 5: [2, 3, 5, 8, 9], 2: [2, 3, 5, 8, 9] }, BOGIE_BY: { 8: 6.88, 9: 6.88, 5: 6.90, 2: 6.90 },
   TOL: 0.01,
 };
 
@@ -247,16 +248,7 @@ const range = (pts, k) => { let lo = 1e9, hi = -1e9; for (const p of pts) { if (
   const ac = v4pts(X.K8GEO.ac);
   ok('冷房装置の上端', near(range(ac, 2)[1], REF.AC_TOP), REF.AC_TOP + 'm(公表値)', range(ac, 2)[1].toFixed(3) + 'm');
   ok('冷房装置の長さ', near(range(ac, 0)[1] - range(ac, 0)[0], REF.AC_L), REF.AC_L + 'm', (range(ac, 0)[1] - range(ac, 0)[0]).toFixed(3) + 'm');
-  /* 冷房装置の形(2026-10-12 利用者指示で作り直し。屋上集中式):上面の凝縮器のファン(暗い網)の数と、筐体の上面が四方へ
-     斜めに落ちていること(上面の端が下の箱の端より 0.2m 以上内) */
-  { const G0 = X.K8GEO.ac, P = G0.attributes.position.array, C = G0.attributes.color.array, top = REF.AC_TOP;
-    const xs = [];
-    for (let i = 0; i < P.length; i += 3) if (C[i] < 0.2 && C[i + 1] < 0.2 && P[i + 1] > top - 0.012) xs.push(P[i]);
-    const cl = []; for (const x of xs.sort((a, b) => a - b)) if (!cl.length || x - cl[cl.length - 1][1] > 0.3) cl.push([x, x]); else cl[cl.length - 1][1] = x;
-    const pts = v4pts(G0), xb = range(pts.filter((p) => p[2] < top - 0.2), 0), xt = range(pts.filter((p) => Math.abs(p[2] - (top - 0.03)) < 0.002 && Math.abs(p[1]) > 0.6), 0);
-    const inset = Math.min(xt[0] - xb[0], xb[1] - xt[1]);
-    ok('冷房装置の形(ファン・斜めの端)', cl.length === REF.AC_FANS && inset >= 0.2, 'ファン' + REF.AC_FANS + 'つ・上面の端が0.2m以上内', 'ファン' + cl.length + 'つ・' + inset.toFixed(2) + 'm');
-  }
+  require('./ac_check')(ok, '冷房装置', X.K8GEO.acN, X.K8GEO.ac, 'HRB', { L: REF.AC_L, TOP: REF.AC_TOP, W: 1.03 });
 
   // 舟体の上面=トロリ線の高さ(すり板が架線に接する)
   const shoe = v4pts(X.K8GEO.panto.shoe);
@@ -276,28 +268,28 @@ const range = (pts, k) => { let lo = 1e9, hi = -1e9; for (const p of pts) { if (
   for (const t of X.trains) {
     for (let j = 0; j < t.cars.length; j++) {
       const c = t.cars[j], o = c.userData.k8, n = t.dir > 0 ? 10 - j : j + 1;
-      const F = Object.values(X.K8_FORMATIONS).concat(Object.values(X.K9_FORMATIONS)).find((f) => f.cars.indexOf(o.num) >= 0);
+      const F = [].concat(...Object.values(X.SERIES).map((q) => Object.values(q.forms))).find((f) => f.cars.indexOf(o.num) >= 0);
       if (!F || F.cars.indexOf(o.num) !== n - 1) badNum = badNum || ('列車' + t.dir + ' j=' + j + ' ' + o.num);
-      const s9 = o.num[0] === '9';                                  // 車番の千の位で形式を見分ける
-      if (s9 !== (o.series === '9000')) badNum = badNum || ('j=' + j + ' ' + o.num + ' の形式が ' + o.series);
-      const wantP = (s9 ? REF.PANTO_9731F : REF.PANTO_FROM_SHINJUKU).indexOf(n) >= 0;
+      const th = o.num[0];                                          // 車番の千の位で形式を見分ける
+      if (o.series !== th + '000') badNum = badNum || ('j=' + j + ' ' + o.num + ' の形式が ' + o.series);
+      const wantP = REF.PANTO_BY[th].indexOf(n) >= 0;
       if (o.panto !== wantP) badPanto = badPanto || ('j=' + j + ' 新宿方から' + n + '両目');
       if (o.panto) {
         // パンタは京王八王子方(西)の台車の上:車体ローカルx の符号=進行方向が西なら+
-        const px = c.userData.panto.position.x, want = (t.dir > 0 ? 1 : -1) * REF.BOGIE_X;
+        const px = c.userData.panto.position.x, want = (t.dir > 0 ? 1 : -1) * REF.BOGIE_BY[th];
         if (!near(px, want, 1e-6)) badPos = badPos || ('j=' + j + ' x=' + px);
       }
       const wantL = j === 0 ? 'head' : (j === 9 ? 'tail' : 'off');
       if (o.lights !== wantL) badLight = badLight || ('j=' + j + ' ' + o.lights);
     }
   }
-  ok('車番の並び(新宿方から)', badNum === null, '8714F/9731F/8713F の順', badNum || '3本とも一致');
-  ok('パンタの車両', badPanto === null, '8000系=2・4・5・8・9/9000系=2・3・5・8・9両目', badPanto || '3本とも一致');
+  ok('車番の並び(新宿方から)', badNum === null, '編成表の順', badNum || X.trains.length + '本とも一致');
+  ok('パンタの車両', badPanto === null, '8000系=2・4・5・8・9/9000・5000・2000系=2・3・5・8・9両目', badPanto || X.trains.length + '本とも一致');
   ok('9731F の車番', JSON.stringify(X.K9_FORMATIONS['9731F'].cars) === JSON.stringify(REF.CARS_9731F),
     REF.CARS_9731F.join(' '), X.K9_FORMATIONS['9731F'].cars.join(' '));
   ok('9000系の編成が走る', X.trains.some((t) => t.cars.every((c) => c.userData.k8.series === '9000')), '1本以上',
     X.trains.filter((t) => t.cars.every((c) => c.userData.k8.series === '9000')).length + '本');
-  ok('パンタの位置', badPos === null, '京王八王子方の台車上(±6.88)', badPos || '一致');
+  ok('パンタの位置', badPos === null, '京王八王子方の台車上(±6.88。5000・2000系は±6.90)', badPos || '一致');
   ok('灯火', badLight === null, '先頭=前照灯/最後尾=尾灯', badLight || '3本とも一致');
   // 8714F は実測の編成表どおり
   ok('8714F の車番', JSON.stringify(X.K8_FORMATIONS['8714F'].cars) === JSON.stringify(REF.CARS_8714F),
@@ -369,12 +361,13 @@ const range = (pts, k) => { let lo = 1e9, hi = -1e9; for (const p of pts) { if (
   const cars = []; for (const t of X.trains) cars.push(...t.cars); cars.push(...X.parkedCars);
   let badN = null, badG = null, n = 0;
   for (const c of cars) {
-    const o = c.userData.k8, G = o.series === '9000' ? X.K9GEO : X.K8GEO, cab = !!(o.cabF || o.cabR), tail = !!o.cabR;
+    const o = c.userData.k8, G = X.SERIES[o.series].GEO, turn = o.series !== '8000' && o.hachi > 0, cab = !!(o.cabF || o.cabR), tail = !!o.cabR;
     let m = 0; c.traverse((q) => { if (q.isMesh) m++; });
     const lim = cab ? MAXM.cab : o.panto ? MAXM.panto : MAXM.mid;
     if (m > lim && !badN) badN = [o.num, m + '>' + lim];
     const ev = [].concat(pts(G.sideFit, tail, 0), cab ? pts(G.front.case, tail, 0).concat(pts(G.front.vc, tail, 0)) : [],
-      o.cabR ? [] : pts(G.gang, false, -(REF.LEN / 2 + 0.25)), pts(G.under, false, 0), pts(G.ac, false, 0),
+      o.cabR ? [] : pts(G.gang, false, -(REF.LEN / 2 + 0.25)), pts(G.under, false, 0), pts(G.ac, turn, 0),   // 三菱の冷房装置は平らな蓋の側が京王八王子方
+     
       o.panto ? pts(G.pantoBits, false, o.hachi * 5.1) : []);
     const pp = cab ? G.peopleCab : G.people;
     const er = [].concat(pts(cab ? G.roomCab : G.room, tail, 0), o.crowd === null ? [] : pts(pp[(o.crowd | 0) % pp.length], tail, 0));

@@ -51,10 +51,12 @@ STEPS = [
     (16, '航空写真の描画(地理院タイルとの位置合わせ・繋がらないとき・ON/OFF)', ['node', 'tools/verify_ortho.js', '--html', '{html}'], 67, 1.0),
     (17, '建物の外装のシェーダ ⇄ 検証用の式(画素で)', ['node', 'tools/verify_facade.js', '--html', '{html}'], 45, 1.0),
     (18, '交差鉄道の車両(1000系・300系)の形と編成 ⇄ 公表値と写真の実測', ['node', 'tools/verify_xcar.js', '{html}'], 19, 1.0),
+    (19, '5000系・2000系の実ジオメトリ ⇄ 公表諸元と写真の実測', ['node', 'tools/verify_carkn.js', '{html}'], 19, 1.0),
+    (20, '5000系・2000系の描画(塗り分け・円の模様・前面)', ['node', 'tools/verify_knrender.js', '--html', '{html}'], 30, 1.0),
 ]
 GATE = (1, 2)          # 落ちたらほかも全部落ちる段(構文・スタブ実行)
 N_ALL = len(STEPS)
-MARK = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱'
+MARK = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
 
 
 def fmt(sec):

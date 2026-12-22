@@ -187,6 +187,12 @@ Copyright (c) 2026 a0とnonkyuruの駅攻略
   http://www2.u-netsurf.ne.jp/~tetumiya/kurumadome.htm ・https://isok.jp/rail/term/term_ku/bufstop.htm 、可動ブラケットは三和テッキの製品の頁
   https://www.tekki.co.jp/en/products/list/train/product_train02/ 、引留めのがいしは Wikimedia Commons「TakaosanGuchiStationTerminal2.JPG」を見て形を決めた
   (写真は同梱しない。各ページの作者に帰属。寸法はレール・軌間・管の径との比からの目測)
+- 京王5000系・2000系(2代)と冷房装置(2026-12):公表の諸元と編成は Wikipedia「京王5000系電車 (2代)」「京王2000系電車 (2代)」。形と塗り分けは報道の写真を
+  画素で測った値(写真は同梱しない。各ページの作者に帰属。測った値と測り方は reference/keio5000/measured_5000.md・reference/keio2000/measured_2000.md):
+  鉄道コム https://www.tetsudo.com/report/508/ ・マイナビニュース https://news.mynavi.jp/article/20170723-a016/ ・乗りものニュース
+  https://trafficnews.jp/post/76601 ・トラベル Watch https://www.watch.impress.co.jp/docs/news/2058489.html ・鉄道ファン
+  https://railf.jp/news/2026/01/20/002000.html 。冷房装置の長さと幅は三菱電機の発表 https://www.mitsubishielectric.co.jp/ja/pr/2026/0119/
+  (reference/keio9000/measured_9000.md「冷房装置」)。車両の意匠・ロゴは京王電鉄に帰属
 - ホームドアの意匠(2026-12):京王電鉄 ニュースリリース(2023年10月20日)
   https://www.keio.co.jp/news/update/news_release/news_release2023/nr20231020_platform.pdf ・同(2024年10月2日)
   https://www.keio.co.jp/news/update/news_release/news_release2024/pdf/nr20241002_door.pdf ・Impress Watch「京王、笹塚駅にホームドア設置」の写真

@@ -7635,7 +7635,7 @@ const K8C={
   led:k8lin(.012,.012,.014), under:k8lin(.08,.08,.09), roofc:k8lin(.50,.52,.55),
   bogie:k8lin(.235,.235,.245), underGray:k8lin(.23,.23,.235), faceBlack:k8lin(.02,.02,.025),
   white:k8lin(.85,.85,.83), interior:k8lin(.86,.86,.83), floor:k8lin(.35,.33,.30),
-  seat:k8lin(.24,.19,.43), strap:k8lin(.92,.92,.90), ac:k8lin(.62,.64,.65), acL:k8lin(.30,.31,.32), acF:k8lin(.10,.11,.12),
+  seat:k8lin(.24,.19,.43), strap:k8lin(.92,.92,.90), ac:k8lin(.62,.64,.65), acE:k8lin(.50,.52,.53), acR:k8lin(.70,.72,.73), acG:k8lin(.24,.25,.26), acL:k8lin(.30,.31,.32), acF:k8lin(.10,.11,.12),
   wheelC:k8lin(.50,.52,.55),
 };
 /* 多角形の寄せ集め(v4 の bmesh 相当)。面ごとに頂点を持つので法線は面の向き(平らな陰影) */
@@ -7708,7 +7708,7 @@ function k8patch(B,z0,z1,y0,y1,off,n,col){
    (v4 は 40° で角を立てている)。面の向きは「車体中心(0,0,2.3)から外へ」に揃える
    (凸な形なので、これで全ての面の表裏が決まる)。 */
 function k8ShellGeo(cab){ return carShellGeo(K8_ROWS,k8nose,K8.LEN,cab); }
-function carShellGeo(R,nose,LEN,cab){
+function carShellGeo(R,nose,LEN,cab,span){          // span(c)=前頭部の横の分割の位置(省けば等間隔)
   const nR=R.length, L2=LEN/2;
   const P=[], I=[];
   const v=(x,y,z)=>{P.push(x,y,z);return P.length/3-1;};   // ここでは v4 座標のまま持つ
@@ -7726,7 +7726,7 @@ function carShellGeo(R,nose,LEN,cab){
     const C=44, grid=[];
     for(const r of R){
       const z=r[0], hw=r[1], row=[];
-      for(let c=0;c<=C;c++){const s=-1+2*c/C; row.push(v(nose(z,s,hw),s*hw,z));}
+      for(let c=0;c<=C;c++){const s=span?span(c):-1+2*c/C; row.push(v(nose(z,s,hw),s*hw,z));}
       grid.push(row);
     }
     front=[]; for(let r=0;r<nR;r++) front.push(grid[r][0]); for(let r=nR-1;r>=0;r--) front.push(grid[r][C]);
@@ -7808,8 +7808,12 @@ function k8ShaderDefs(){
   ].join('\n')+'\n';
 }
 const K8_FRAG_FUNCS=`
+#ifndef PILX
+#define PILX 0.          // 2枚1組の窓の柱のずれ(5000・2000系だけ)
+#define CREWTOP 2.81     // 乗務員扉の窓の上の黒い所の下端
+#endif
 varying vec3 vK8P; varying vec3 vK8N;
-uniform vec4 uWin[NWIN]; uniform vec4 uWinR[NWIN]; uniform int uNWin; uniform vec2 uOpen;
+uniform vec4 uWin[NWIN]; uniform vec4 uWinR[NWIN]; uniform int uNWin; uniform vec2 uOpen; uniform vec2 uHx;   // uHx=(+x が新宿方なら 1・京王八王子方なら −1, 2000系の5号車なら 1)
 /* 塗り分けの線と帯の縁は「画素の中に占める割合」で塗る(2026-12)。以前は画素の中心が線の中かどうかだけで決めていたので、
    幅 3〜12mm の扉の線が画素より細くなる距離で破線になった。f=画素の幅(WebGL1 で微分が無ければ以前と同じ) */
 #if __VERSION__>=300||defined(GL_OES_standard_derivatives)
@@ -7970,7 +7974,7 @@ function carBodyMat(cab,W,defs,main,key,ud){
     uWinR.push(new THREE.Vector4(w[4],w[5],w[6],w[7]||0));
   }
   const U={uWin:{value:uWin},uWinR:{value:uWinR},uNWin:{value:W.length},
-           uOpen:{value:new THREE.Vector2(0,0)}, uLit:{value:0}};
+           uOpen:{value:new THREE.Vector2(0,0)}, uHx:{value:new THREE.Vector2(1,0)}, uLit:{value:0}};
   m.userData.k8=Object.assign({cab:!!cab, uni:U},ud);
   m.onBeforeCompile=function(sh){
     Object.assign(sh.uniforms,U);
@@ -8338,9 +8342,9 @@ function k8FrontGeos(){
   return G;
 }
 // 台車(bogie_mesh を移植)。軸距 wb。車輪はレール中心(RAIL_OFF)の上に載せる
-function k8BogieGeo(wb){
-  const B=new K8B();
-  for(const bx of [-K8.BOGIE_X,K8.BOGIE_X]){
+function k8BogieGeo(wb,bxc){
+  const B=new K8B(), BX=bxc||K8.BOGIE_X;
+  for(const bx of [-BX,BX]){
     for(const s of [-1,1]){
       const y=s*.98;
       const prof=[[-wb/2-.32,.60],[-wb/2-.32,.80],[-wb/2+.30,.80],[-.55,.66],[.55,.66],
@@ -8488,37 +8492,54 @@ const K8_UNDER=[[-5.2,-2.3,.30],[-1.9,1.5,.34],[1.9,5.1,.26]];   // 床下機器
 function k8UnderGeo(S){
   S=S||K8;
   const B=new K8B();
-  for(const e of K8_UNDER)
-    B.box(e[0],e[1],-1.18,1.18,S.Z_BOT-.02-e[2]*1.6,S.Z_BOT-.02,K8C.underGray);
+  for(const e of (S.UNDER||K8_UNDER))
+    B.box(e[0],e[1],-1.18,1.18,S.Z_BOT-.02-e[2]*1.6,S.Z_BOT-.02,S.UCOL||K8C.underGray);
   return B.geo();
 }
-/* 冷房装置(屋上集中式・各車1台)。2026-10-12 利用者指示で作り直した(以前は平らな箱の上に小さな円筒4つと縦縞)。
-   形:屋根に載る下の箱(側面に吸気の網の板)+上の筐体(四方を斜めに落とす)+上面の凝縮器のファン(丸い枠・暗い網・中心のハブ)。
-   8000系は日立 HRB504-4 形(ファン2つ)、9000系はファン1つの形(模型の屋根板の資料から)。寸法の細部は推定。
-   L=長さ・zt=上端・z0=屋根に載る下端・fans=ファンの中心 x・fr=ファンの半径 */
-function acGeoOf(L,zt,z0,fans,fr){
-  const B=new K8B(), Lh=L/2, W=.95, zm=zt-.17, zc=zt-.03, ch=.32, cw=.14;
-  B.box(-Lh,Lh,-W,W,z0,zm,K8C.ac);                                        // 下の箱
-  const b=[[-Lh,-W,zm],[Lh,-W,zm],[Lh,W,zm],[-Lh,W,zm]],                // 上の筐体:下面→上面は四方を斜めに
-        t=[[-Lh+ch,-W+cw,zc],[Lh-ch,-W+cw,zc],[Lh-ch,W-cw,zc],[-Lh+ch,W-cw,zc]];
-  for(let i=0;i<4;i++){const j=(i+1)%4; B.poly([b[i],b[j],t[j],t[i]],K8C.ac);}
-  B.poly(t,K8C.ac);
-  for(const fx of fans){                                                  // 凝縮器のファン
-    B.cyl([fx,0,zc],[fx,0,zt-.008],fr,24,K8C.ac);
-    B.cyl([fx,0,zt-.008],[fx,0,zt-.002],fr-.045,24,K8C.acF);
-    B.cyl([fx,0,zt-.008],[fx,0,zt],.09,12,K8C.ac);
+/* 冷房装置(屋上集中式・各車1台)。2026-12 利用者指示「クーラーの形状を精緻化」で、写真の形に作り直した(以前は四方を斜めに落とした平らな箱)。
+   どちらの形も、断面は低い側壁の上に丸い屋根(円弧)が載るかまぼこ形・両端は平らな面:
+   'HRB' = 日立 HRB504-4(8000系の更新品。模型の精密な部品の写真を画素で測った):長さを 26:48:26 に分ける帯。両端の区画に四角い穴の
+           並ぶ丸いファンの網(中心は ±0.36L)と、その両脇に縦長のよろい戸3枚ずつ。側壁の両端に細かい吸気の穴、中央の区画の裾に取っ手のくぼみ
+   'CU'  = 三菱 CU711 系(9000系30番台 CU711C・5000系 CU711D・2000系 CU711D-G2。営業中の写真と模型の屋根板の写真):片側 4割は平らな2枚の蓋、
+           もう片側に丸いファン1つと両脇の桝目のよろい戸。側壁に細い排気の穴の組(4・2・2・4)。幅 2.14m は同じ能力の新製品の公表値
+   o={L 長さ, zt 上端, z0 屋根に載る下端, W 半幅, kind}。near=近く(BOG_NEAR)だけの細かい形。寸法の一覧は measured_9000.md の「冷房装置」 */
+function acGeoOf(o,near){
+  const B=new K8B(), L=o.L, W=o.W, Lh=L/2, zw=o.zt-.255, R=(W*W+.255*.255)/(2*.255);
+  const zs=y=>o.zt-R+Math.sqrt(R*R-y*y), P=(x,y,d)=>{const n=[y/R,Math.sqrt(1-y*y/(R*R))]; return [x,y+n[0]*(d||0),zs(y)+n[1]*(d||0)];};
+  const ny=near?14:8, dk=near?K8C.acF:K8C.acL, D=.005;
+  const pat=(x0,x1,y0,y1,d,col,n)=>{ n=n||1; for(let i=0;i<n;i++){const a=y0+(y1-y0)*i/n, b=y0+(y1-y0)*(i+1)/n; B.quad(P(x0,a,d),P(x1,a,d),P(x1,b,d),P(x0,b,d),col);} };
+  pat(-Lh,Lh,-W,W,0,K8C.ac,ny);                                                               // 丸い屋根
+  const wall=(x0,x1,z0,z1,s,d,col)=>{const y=s*(W+d), q=[[x0,y,z0],[x1,y,z0],[x1,y,z1],[x0,y,z1]]; B.poly(s>0?q.reverse():q,col);};
+  for(const s of [-1,1]) wall(-Lh,Lh,o.z0,zw,s,0,K8C.ac);
+  for(const s of [-1,1]) for(let i=0;i<ny;i++){ const a=-W+2*W*i/ny, b=-W+2*W*(i+1)/ny, q=[[s*Lh,a,o.z0],[s*Lh,b,o.z0],[s*Lh,b,zs(b)],[s*Lh,a,zs(a)]]; B.poly(s>0?q:q.reverse(),K8C.acE); }
+  const rib=x=>{ if(near) for(let i=0;i<ny;i++){ const a=-W+2*W*i/ny, b=-W+2*W*(i+1)/ny; B.quad(P(x-.018,a,.012),P(x+.018,a,.012),P(x+.018,b,.012),P(x-.018,b,.012),K8C.acR);
+      B.quad(P(x-.026,a,.002),P(x-.018,a,.012),P(x-.018,b,.012),P(x-.026,b,.002),K8C.acL); B.quad(P(x+.018,a,.012),P(x+.026,a,.002),P(x+.026,b,.002),P(x+.018,b,.012),K8C.acL); } };
+  // ファンの網:近くは四角い穴の並び、遠くは暗い円
+  const fan=(fx,r)=>{ if(!near){ const n=6; for(let i=0;i<n;i++){ const a=-r+2*r*i/n, b=a+2*r/n, ha=Math.sqrt(Math.max(0,r*r-a*a)), hb=Math.sqrt(Math.max(0,r*r-b*b)); B.quad(P(fx-ha,a,D),P(fx+ha,a,D),P(fx+hb,b,D),P(fx-hb,b,D),K8C.acG); } return; }
+    const p=.085, h=.030; for(let i=-6;i<=6;i++) for(let j=-6;j<=6;j++){ const x=i*p, y=j*p; if(Math.hypot(x,y)<r-.02) B.quad(P(fx+x-h,y-h,D),P(fx+x+h,y-h,D),P(fx+x+h,y+h,D),P(fx+x-h,y+h,D),dk); }
+    for(let i=0;i<20;i++){ const a=i/20*2*Math.PI, b=(i+1)/20*2*Math.PI, q=(t,k)=>P(fx+k*Math.cos(t),k*Math.sin(t),.010); B.quad(q(a,r+.005),q(a,r+.035),q(b,r+.035),q(b,r+.005),K8C.acR); } };
+  // よろい戸の枠1枚:長さの向きの細い隙間 n 本
+  const louv=(x0,x1,s,ya,yb,n)=>{ const a=Math.min(s*ya,s*yb), b=Math.max(s*ya,s*yb); if(!near){ pat(x0,x1,a,b,D,K8C.acG); return; }
+    const st=(b-a)/n; for(let i=0;i<n;i++) pat(x0,x1,a+st*(i+.18),a+st*(i+.72),D,dk); };
+  const holes=(x0,x1,z0,z1,s,nx,nz,fx)=>{ const dx=(x1-x0)/nx, dz=(z1-z0)/nz; for(let i=0;i<nx;i++) for(let k=0;k<nz;k++){ const x=x0+dx*(i+.5*(k%2)+.1); wall(x,Math.min(x1,x+dx*fx),z0+dz*(k+.2),z0+dz*(k+.75),s,.004,dk); } };
+  if(o.kind==='HRB'){
+    for(const t of [-.24,.135,.24]) rib(t*L);
+    for(const e of [-1,1]){ fan(e*.36*L,.44);
+      for(const s of [-1,1]){ const x0=Math.min(e*.262*L,e*.488*L), w=.226*L/3; if(near) for(let k=0;k<3;k++) louv(x0+k*w+.02,x0+(k+1)*w-.02,s,.62*W,.93*W,8); else louv(x0,x0+3*w,s,.62*W,.93*W,8);
+        if(near) holes(Math.min(e*.27*L,e*.49*L),Math.max(e*.27*L,e*.49*L),o.z0+.045,zw-.012,s,13,3,.62); } }
+    if(near) for(const s of [-1,1]){ const x0=-.10*L, x1=.06*L; pat(x0,x1,s>0?.80*W:-.95*W,s>0?.95*W:-.80*W,D,K8C.acG); pat(x0+.03,x1-.03,s>0?.865*W:-.885*W,s>0?.885*W:-.865*W,.018,K8C.acR); }   // 取っ手のくぼみ
+  }else{
+    for(const t of [-.37,-.08]) rib(t*L);
+    fan(.21*L,.45);
+    for(const s of [-1,1]){ const n=near?7:1, x0=-.065*L, w=(.485*L-x0)/n; for(let k=0;k<n;k++) louv(x0+k*w+.012,x0+(k+1)*w-.012,s,.60*W,.90*W,5);
+      for(const [x,k] of [[-1.43,4],[-.33,2],[.99,2],[1.45,4]]) if(near) for(let i=0;i<k;i++) wall(x+i*.085,x+i*.085+.058,zw-.075,zw-.045,s,.004,dk); else wall(x,x+k*.085-.027,zw-.075,zw-.045,s,.004,K8C.acG); }
+    if(near) for(const y of [-.32,0,.32]) for(const x of [[-.06*L,.21*L-.50],[.21*L+.50,.485*L]]) pat(x[0],x[1],y-.006,y+.006,D,K8C.acL);   // 蓋の線
   }
-  const np=3, pw=(L-.5-(np-1)*.18)/np;                                    // 側面の吸気の網の板(3枚)と横の桟
-  for(const s of[-1,1]) for(let k=0;k<np;k++){
-    const x0=-Lh+.25+k*(pw+.18), x1=x0+pw, y=s*(W+.002), za=z0+.05, zb=zm-.03;
-    const q=(a,c,col)=>{const pp=[[x0,y,a],[x1,y,a],[x1,y,c],[x0,y,c]]; B.poly(s>0?pp.slice().reverse():pp,col);};
-    q(za,zb,K8C.acL);
-    for(let z=za+.03;z<zb-.01;z+=.035){const y2=s*(W+.004), pp=[[x0,y2,z],[x1,y2,z],[x1,y2,z+.008],[x0,y2,z+.008]]; B.poly(s>0?pp.slice().reverse():pp,K8C.ac);}
-  }
+  if(near) for(const s of [-1,1]) for(let k=0;k<5;k++) B.box(-Lh+.25+k*(L-.5)/4-.05,-Lh+.25+k*(L-.5)/4+.05,s>0?W:-W-.045,s>0?W+.045:-W,o.z0,o.z0+.045,K8C.ac);   // 屋根に留める脚
   return B.geo();
 }
-// 8000系:長さ4.38m・上端4.055(公表)。日立 HRB504-4 形=凝縮器のファン2つ
-function k8AcGeo(){ return acGeoOf(K8.AC_L,K8.AC_TOP,K8.Z_CROWN-.06,[-1.0,1.0],.38); }
+const AC_SPEC={L:K8.AC_L,zt:K8.AC_TOP,z0:K8.Z_CROWN-.10,W:1.03,kind:'HRB'};      // 8000系:長さ4.38m・上端4.055(公表)
+const k8AcGeo=near=>acGeoOf(AC_SPEC,near);
 // 幌(じゃばら)。連結面の中央(原点)
 function k8GangGeo(S){
   S=S||K8;
@@ -8594,14 +8615,15 @@ function k8InteriorGeos(cab,S){
   S=S||K8;
   const B=new K8B(), Lt=new K8B(), CH=S.CEIL_H||2.245;
   const hw=S.HWB-.08, L=S.LEN/2-(cab?1.05:.3), F=S.Z_FLR;
-  B.box(-L,L,-hw,hw,F-.1,F,K8C.floor);
+  const seat=S.SEAT||K8C.seat;
+  B.box(-L,L,-hw,hw,F-.1,F,S.FLOOR||K8C.floor);
   B.box(-L,L,-hw,hw,F+CH,F+CH+.05,K8C.interior);
   const xs=[-L]; for(const dx of S.DOORX){xs.push(dx-S.DOORW/2);xs.push(dx+S.DOORW/2);} xs.push(L);
   for(let i=0;i<xs.length;i+=2){
     const a=xs[i]+.15, b=xs[i+1]-.15;
     for(const s of [-1,1]){
-      B.box(a,b,Math.min(s*(hw-.55),s*hw),Math.max(s*(hw-.55),s*hw),F,F+.43,K8C.seat);
-      B.box(a,b,Math.min(s*(hw-.12),s*hw),Math.max(s*(hw-.12),s*hw),F+.43,F+.92,K8C.seat);
+      B.box(a,b,Math.min(s*(hw-.55),s*hw),Math.max(s*(hw-.55),s*hw),F,F+.43,seat);
+      B.box(a,b,Math.min(s*(hw-.12),s*hw),Math.max(s*(hw-.12),s*hw),F+.43,F+.92,seat);
       B.cyl([a,s*(hw-.5),F+.43],[a,s*(hw-.5),F+CH],.018,6,K8C.trim);
     }
   }
@@ -8678,7 +8700,7 @@ const K8GEO=(function(){
     sideFit:k8SideFitGeo(), sideLed:k8SideLedGeo(),
     bogieM:k8BogieGeo(2.2), bogieT:k8BogieGeo(2.1), under:k8UnderGeo(),
     near:quietRand(()=>['M','T'].map((k,i)=>bogieNearGeo('beam',{xs:[-K8.BOGIE_X,K8.BOGIE_X],wb:i?2.1:2.2,RO:RAIL_OFF,r:K8.WHEEL,motor:!i,under:K8_UNDER,zb:K8.Z_BOT}))),
-    ac:k8AcGeo(), gang:k8GangGeo(), pantoBits:k8PantoBitsGeo(),
+    ac:k8AcGeo(), acN:quietRand(()=>k8AcGeo(true)), gang:k8GangGeo(), pantoBits:k8PantoBitsGeo(),
     plate:k8PlateGeo(0,K8_PLATE_U[1]-K8_PLATE_U[0],K8_PLATE_Z[1]-K8_PLATE_Z[0],(K8_PLATE_Z[0]+K8_PLATE_Z[1])/2,.004),
     logo:k8PlateGeo(0,K8_PLATE_U[1]-K8_PLATE_U[0],.085,(K8_PLATE_Z[0]+K8_PLATE_Z[1])/2,.005),
     cabLogo:k8PlateGeo(8.085,.55,.137,2.8155,.005),
@@ -8765,7 +8787,7 @@ const K9={
   SKIRT:[0.55*1.225,0.93*1.225,0.175,0.906,0.366],   // スカート:脇の板 |y|・z 0.175〜0.906、中央の前掛けの上端 0.366。幅は写真の実測(0.55〜0.93)の1.225倍(利用者指示)
   NOSE_R:10.0, FDOOR_HW:0.305,           // 前面の平面の半径(公表10,000mm)/中央の非常扉の半幅(公表610mm。戸の幅 2×FDOOR[0]=0.62 に近い)
   BOGIE_X:6.88, WHEEL:0.43,              // 台車中心(8000系と同じとする)・車輪半径
-  AC_L:4.20, AC_TOP:4.017,               // 冷房装置の長さ(推定)・上端(公表)
+  AC_L:4.09, AC_TOP:4.017,               // 冷房装置の長さ(同じ能力の三菱の新製品の公表値 4,092mm)・上端(公表)
   PANTO_FOLD:4.100,                      // パンタ折りたたみ高さ(公表)
   CEIL_H:2.270,                          // 天井高さ(公表。8000系より25mm高い)
 };
@@ -8917,10 +8939,10 @@ const K9_FRAG_MAIN=`
     if(si>0.) frame=max(frame,min(1.,FW/fe));             // 画素の中心が枠の中:枠が画素より太ければ全部、細ければその割合
     if(si<=0.){
       // 2枚1組の窓:大きな窓の中央を明るい柱が通る(r.w=柱の半幅)。柱の脇に細いゴム、その外がガラス
-      float pc=abs(xx-(b.x+b.y)*.5);
+      float pc=abs(xx-(b.x+b.y)*.5-PILX);
       if(r.w>0. && pc<r.w) pillar=1.;
       else if(r.w>0. && pc<r.w+FWP) frame=1.;
-      else { glass=1.; if(kind>2.5 && Z>2.81) crewTop=1.; }
+      else { glass=1.; if(kind>2.5 && Z>CREWTOP) crewTop=1.; }
     } 
   }
   glass*=isSide; frame*=isSide; pillar*=isSide;
@@ -9092,8 +9114,8 @@ function k9Logo(w,h){
     cx.beginPath(); path(rr(x,x+.085,zb,zb+H,.030)); path(rr(x+t,x+.085-t,zb+tb,zb+H-tb,.012).reverse()); cx.fill('evenodd');   // O
   });
 }
-// 9000系の冷房装置(上端4.017 公表・長さ4.20 推定)。凝縮器のファン1つの形
-function k9AcGeo(){ return acGeoOf(K9.AC_L,K9.AC_TOP,K9.Z_CROWN-.06,[0],.50); }
+// 9000系30番台の冷房装置(三菱 CU711C。上端4.017 公表・長さ4.09=同じ能力の新製品の公表値)。凝縮器のファン1つの形
+const k9AcGeo=near=>acGeoOf({L:K9.AC_L,zt:K9.AC_TOP,z0:K9.Z_CROWN-.10,W:1.07,kind:'CU'},near);
 const K9GEO=(function(){
   const rng=k8Rng(9000);
   const G={
@@ -9102,7 +9124,7 @@ const K9GEO=(function(){
     sideFit:k8SideFitGeo(K9_SIDEFIT), sideLed:k8SideLedGeo(K9_SIDEFIT),
     near:quietRand(()=>['M','T'].map((k,i)=>bogieNearGeo('link',{xs:[-K9.BOGIE_X,K9.BOGIE_X],wb:i?2.1:2.2,RO:RAIL_OFF,r:K8.WHEEL,motor:!i,under:K8_UNDER,zb:K9.Z_BOT}))),
     bogieM:K8GEO.bogieM, bogieT:K8GEO.bogieT,        // TS-1017/1018(軸距・台車中心は8000系と同じとする)
-    under:k8UnderGeo(K9), ac:k9AcGeo(), gang:k8GangGeo(K9), pantoBits:k8PantoBitsGeo(K9.Z_CROWN),
+    under:k8UnderGeo(K9), ac:k9AcGeo(), acN:quietRand(()=>k9AcGeo(true)), gang:k8GangGeo(K9), pantoBits:k8PantoBitsGeo(K9.Z_CROWN),
     plate:k8PlateGeo(0,K8_PLATE_U[1]-K8_PLATE_U[0],K9_PLATE_Z[1]-K9_PLATE_Z[0],(K9_PLATE_Z[0]+K9_PLATE_Z[1])/2,.004,K9.HWB),
     logo:k8PlateGeo(0,K8_PLATE_U[1]-K8_PLATE_U[0],K9_LOGO_Z[1]-K9_LOGO_Z[0],(K9_LOGO_Z[0]+K9_LOGO_Z[1])/2,.005,K9.HWB),
     cabLogo:k8PlateGeo(8.10,.56,.15,2.715,.005,K9.HWB),       // 運転台側の KEIO(写真:X 7.82〜8.38・z 2.64〜2.79。アイボリーの後ろ)
@@ -9128,6 +9150,353 @@ const K9GEO=(function(){
   G.doorGlass=k8DoorGlassGeo(K9);
   return G;
 })();
+
+//@@PART 82
+/* ============ 9b-2. 列車(京王5000系〔2代〕・2000系〔2代〕) ============
+   2026-12 利用者指示「京王5000系と2000系のモデルも作成して。造り込み方法は過去の8000・9000系のやり取りを追って、同じやり方でより精緻に」。
+   流れは 8000・9000系と同じ:諸元表 K5・K2(公表値と写真の実測)→ 断面 KN_ROWS → 前面の形 knNose → 開口の一覧 knSideWindows → 幾何と塗り分け
+   (シェーダ KN_FRAG_MAIN。透ける窓・扉の開閉・帯・前面の黒)。車体は2形式で同じ寸法(公表:幅2,778・屋根3,620・床1,130・中間車19.5m・先頭車20.0m、
+   どちらも総合車両製作所の sustina)なので、側面の寸法は共通の KN に置く。測り方と値の一覧は reference/keio5000/measured_5000.md・
+   reference/keio2000/measured_2000.md(写真は同梱しない)。帯や模様は「新宿方の向き」uHx.x で決まる(編成のどちらの端の先頭車でも左右が正しい) */
+const KN={
+  LEN:19.5, PITCH:20.0, HWB:1.389,                                       // 中間車の車体長・半幅(公表 2,778)。先頭車は運転台の側へ 0.44m(5000系)・0.34m(2000系)長い
+  DOORW:1.30, DOORX:[-7.05,-2.35,2.35,7.05], DOOR_HW:0.648,             // 客用扉(写真の扉の間隔 4.70m)
+  Z_BOT:0.962, Z_FLR:1.130, Z_SH0:3.392, Z_CROWN:3.620, CEIL_H:2.255,    // すそ(写真)・床と屋根(公表)・側面の上端(写真)
+  WZ0:1.940, WZ1:2.880, WIN:[0.030,0.922], PIL:0.24,                    // 側窓:外枠の半幅 0.922、柱(半幅 0.030)は新宿方へ 0.24 寄る(広い窓が京王八王子方)
+  END_WIN:[8.570,9.350], DWZ0:1.920, DWZ1:2.857, DWIN:[0.140,0.548], DZ1:2.990, FW:0.016,
+  CREW:[8.441,9.161], CREW_Z:[1.136,3.050], CREW_WIN:[8.607,8.932,2.100,2.857], HANDRAIL:[9.087,8.470,1.204,2.495],
+  BOGIE_X:6.90, WHEEL:0.43, AC_L:4.09, AC_TOP:4.0165, NOSE_X0:9.18,      // 台車中心間 13,800・空調上面 4,016.5(公表)。冷房の長さは同じ能力の新製品の公表値
+  FBOT:0.962,
+  UNDER:[[-5.00,-3.40,.28],[-3.00,-1.90,.36],[-1.50,-.70,.33],[-.30,1.50,.36],[1.75,4.10,.39]], UCOL:k8lin(.49,.51,.53),   // 床下機器の箱(写真:明るい灰に塗り、蓋が並ぶ。位置は遠近のある写真からの目測)
+};
+const K5=Object.assign({},KN,{ TAG:'5',
+  BAND:[3.140,3.392], BLUE:[1.735,1.886],                                // 窓上の京王レッド(桃色に近い)の帯・窓下の京王ブルーの帯(扉も通る)
+  XTIP:10.19, NOSE_N:2.8,                                                // 先頭の鼻先(公表の全長から)・平面形の指数
+  PROF:[[.87,10.12],[1.15,10.18],[1.41,10.19],[1.64,10.18],[1.89,10.137],[2.22,10.05],[2.474,9.97],[2.81,9.846],[3.10,9.72],[3.33,9.595],[3.48,9.47],[3.56,9.34],[3.60,9.2],[3.62,9.0]],
+  SEAT:k8lin(.34,.20,.30), FLOOR:k8lin(.42,.36,.30),
+  SWEEP:[[7.98,3.148],[8.164,3.104],[8.312,3.03],[8.42,2.95],[8.515,2.827],[9.013,2.433],[9.179,2.292],[9.39,2.126],[9.65,1.94],[9.93,1.685],[10.00,1.64],[10.06,1.598],[10.12,1.575]],   // 桃色の下の縁(X→z)
+  MASKX:[[1.83,9.87],[2.05,9.74],[2.385,9.55],[2.68,9.39],[2.938,9.24],[3.141,9.145],[3.27,8.98],[3.374,8.64],[3.436,7.98]],                      // 黒の後ろの縁(z→X)
+  MASKY:[[0,1.315],[.22,1.335],[.44,1.405],[.585,1.456],[.915,1.598],[1.05,1.71],[1.167,1.83],[1.25,1.93]],                                       // 黒の下の縁(|y|→z)
+  FDOOR:[-1.215,-.436,1.140,3.40],                                        // 正面左の非常扉
+  GLASS:[[[-1.146,3.02],[-.572,3.02],[-.596,2.06],[-.912,2.16],[-1.095,2.286],[-1.112,2.70]],[[-.389,3.02],[1.235,3.02],[1.245,2.56],[1.10,2.31],[.80,2.145],[.40,2.052],[-.403,2.036]]],
+  FRAME:[[[-1.17,3.225],[-.55,3.355],[-.572,2.030],[-.92,2.130],[-1.115,2.262],[-1.135,2.70]],[[-.415,3.345],[1.18,3.345],[1.262,3.06],[1.27,2.55],[1.12,2.285],[.81,2.115],[.40,2.022],[-.428,2.006]]],
+  LED:[-.375,-.015,.655,3.095,3.315], PASS:[1.035,3.175,.036,true],        // 種別の左・境・行先の右・下端・上端/識別灯(四角)
+  NUM:[-.904,-.515,1.875,1.985], OPEN:[.655,1.077,.10],
+  SKZ:[[.917,1.355,.66],[.63,1.29,.62],[.44,1.225,.574],[.385,1.185,.51],[.370,1.175,.38],[.370,1.175,0],[.258,1.05,0],[.20,.88,0],[.173,.70,0]],   // スカート [z,外の半幅,開口の半幅]
+  WIPER:[[[-.80,2.03],[-.60,2.59],[-.64,2.85],[-.735,2.20]],[[.766,1.96],[1.03,2.40],[1.075,2.84],[.93,2.16]]], SLOT:[.51,.71,1.83],
+});
+const K2=Object.assign({},KN,{ TAG:'2',
+  BAND:[3.252,3.372], BLUE:[1.120,1.232],                                // 雨どいの下の帯と、扉の間の足元の紺の帯
+  XTIP:10.09, NOSE_N:2.6,
+  PROF:[[.87,10.03],[1.10,10.08],[1.40,10.09],[1.70,10.085],[2.20,10.05],[2.80,9.97],[3.10,9.91],[3.30,9.83],[3.42,9.74],[3.50,9.63],[3.56,9.50],[3.60,9.35],[3.62,9.15]],
+  SEAT:k8lin(.86,.42,.20), FLOOR:k8lin(.16,.20,.34),
+  OVAL:{o:[1.385,1.00,1.307,3.0,2.08],i:[1.285,.968,1.217,3.0,2.08],z:2.517},   // 桃色の輪の外と内:半幅・上の半径・下の半径・指数(上・下)・中心の高さ
+  FDOOR:[-1.245,-.436,1.128,3.024],
+  WINE:[1.145,2.50,.585,2.7,2.899], WINS:[-1.115,-.505,-.360,1.145],      // 窓の下の丸み(半幅・中心の高さ・下の半径・指数)・上端/左の窓と右の窓の左右の端
+  LED:[-.545,-.086,.573,3.097,3.290], PASS:[.682,3.196,.040,false], PANEL:[1.085,3.085,3.378],
+  NUM:[-.792,-.556,1.618,1.700], LOGO:[.520,.843,1.614,1.700], OPEN:[.449,1.074,.12],
+  LAMP:[.976,1.342],
+  SKZ:[[.870,1.380,.80],[.726,1.355,.75],[.59,1.32,.64],[.508,1.29,.52],[.453,1.265,.385],[.425,1.25,.19],[.420,1.25,0],[.335,1.18,0],[.244,1.01,0],[.21,.78,0]],
+  WIPER:[[[-.805,1.880],[-.593,2.46],[-.612,2.72],[-.622,2.21]],[[.748,1.870],[1.02,2.38],[1.075,2.73],[1.00,2.22]],[[.61,1.846],[.12,1.985],[-.33,1.99],[.22,1.985]]], SLOT:[.545,.735,1.767],
+  BIGWIN:[.985,1.655,2.915],                                             // 5号車の大型窓:半幅・上下(公表 天地1,240×幅1,930)
+});
+const KN_FORM=(cars,motor)=>({cars:cars,panto:[2,3,5,8,9],motor:motor});
+// 10両編成(新宿方から)。5000系は 6両目の 5181 が電動車だがパンタは無い(公表の編成表)。2000系のパンタの車両は公表が無く、同じ並びの電動車から推定
+const K5_FORMATIONS={'5731F':KN_FORM(['5731','5031','5081','5531','5131','5181','5581','5231','5281','5781'],[2,3,5,6,8,9])};
+const K2_FORMATIONS={'2701F':KN_FORM(['2701','2001','2051','2501','2101','2551','2651','2201','2251','2751'],[2,3,5,8,9])};
+const KN_ROWS=(function(){
+  const R=[], hw=KN.HWB;
+  for(let k=0;k<5;k++){const t=k/4*Math.PI/2; R.push([KN.Z_FLR-(KN.Z_FLR-KN.Z_BOT)*Math.cos(t), hw-0.035+0.035*Math.sin(t)]);}
+  for(const z of [1.28,1.42,1.58,1.74,1.89,2.05,2.22,2.40,2.58,2.76,2.94,3.10,3.25,3.33,KN.Z_SH0]) R.push([z,hw]);
+  for(let k=1;k<15;k++){const t=k/15, y=hw*Math.pow(Math.cos(t*Math.PI/2),0.5);
+    R.push([KN.Z_SH0+(KN.Z_CROWN-KN.Z_SH0)*Math.sqrt(Math.max(0,1-Math.pow(y/hw,4))),Math.max(y,0.06)]);}
+  return R;
+})();
+const knLerp=(T,x)=>{ if(x<=T[0][0]) return T[0][1]; for(let i=0;i+1<T.length;i++) if(x<=T[i+1][0]) return T[i][1]+(T[i+1][1]-T[i][1])*(x-T[i][0])/(T[i+1][0]-T[i][0]); return T[T.length-1][1]; };
+// 前面の形:中心線の輪郭 PROF(真横の写真)から、角で側面(X=NOSE_X0=乗務員扉のすぐ前)へ丸く回り込む
+const knNose=K=>(z,s,hw)=>{ const x=knLerp(K.PROF,z), x0=Math.min(K.NOSE_X0,x-.15); return x0+(x-x0)*Math.pow(Math.max(0,1-Math.pow(Math.abs(s),K.NOSE_N)),1/K.NOSE_N); };
+// 横の分割:平面形を角度で等分(角の近くを細かく)
+const knSpan=(K,C)=>c=>{ const a=(-1+2*c/C)*Math.PI/2; return Math.sign(a)*Math.pow(Math.abs(Math.sin(a)),2/K.NOSE_N); };
+function knSideWindows(cab,big){
+  const W=[], K=KN;
+  for(const g of [4.70,0,-4.70]) if(big&&g>0) W.push([g-K2.BIGWIN[0],g+K2.BIGWIN[0],K2.BIGWIN[1],K2.BIGWIN[2],.09,.09,0,0]); else W.push([g-K.WIN[1],g+K.WIN[1],K.WZ0,K.WZ1,.06,.06,0,K.WIN[0]]);
+  for(const s of (cab?[-1]:[-1,1])){ const a=s*K.END_WIN[0], b=s*K.END_WIN[1]; W.push([Math.min(a,b),Math.max(a,b),K.WZ0,K.WZ1,.06,.06,0]); }
+  for(const d of K.DOORX) for(const s of [-1,1]) W.push([Math.min(d+s*K.DWIN[0],d+s*K.DWIN[1]),Math.max(d+s*K.DWIN[0],d+s*K.DWIN[1]),K.DWZ0,K.DWZ1,.04,.04,2]);
+  if(cab) W.push([...K.CREW_WIN,.04,.04,3]);
+  return W;
+}
+const KN_WIN={mid:knSideWindows(false), cab:knSideWindows(true), big:knSideWindows(false,true),
+  bigR:knSideWindows(false,true).map(w=>[-w[1],-w[0],...w.slice(2)])};      // 5号車:大型窓は新宿方の端(向きで左右が替わる)
+/* ---- 塗り分け ---- */
+const knF=v=>v.toFixed(5), knC=a=>'vec3('+a.map(knF).join(',')+')';
+const knPL=(v,T)=>{ let e=knF(T[T.length-1][1]); for(let i=T.length-2;i>=0;i--) e='('+v+'<'+knF(T[i+1][0])+'?mix('+knF(T[i][1])+','+knF(T[i+1][1])+',clamp(('+v+'-('+knF(T[i][0])+'))/'+knF(T[i+1][0]-T[i][0])+',0.,1.)):'+e+')'; return e; };   // 折れ線の値
+const knPoly=pts=>{ const n=pts.length; let A=0; for(let i=0;i<n;i++){const a=pts[i], b=pts[(i+1)%n]; A+=a[0]*b[1]-b[0]*a[1];}   // 凸多角形の内外(負=内)
+  let e=''; for(let i=0;i<n;i++){ const a=pts[i], b=pts[(i+1)%n], l=Math.hypot(b[0]-a[0],b[1]-a[1])*Math.sign(A), nx=(b[1]-a[1])/l, nz=-(b[0]-a[0])/l, t='(Y*('+knF(nx)+')+Z*('+knF(nz)+')-('+knF(nx*a[0]+nz*a[1])+'))'; e=e?'max('+e+','+t+')':t; } return e; };
+const KN_CREAM=k8lin(.95,.885,.72);                                         // 2000系の前頭部のアイボリー(8000・9000系より黄みがある)
+function knShaderDefs(K){ return function(){
+  const f=knF, L=['#define KN'+K.TAG,
+    '#define K8_HWB '+f(K.HWB), '#define K8_L2 '+f(K.LEN/2), '#define Z_BOT '+f(K.Z_BOT), '#define Z_FLR '+f(K.Z_FLR), '#define Z_SH0 '+f(K.Z_SH0),
+    '#define DZ1 '+f(K.DZ1), '#define DOOR_HW '+f(K.DOOR_HW), '#define FW '+f(K.FW),
+    '#define RED0 '+f(K.BAND[0]), '#define RED1 '+f(K.BAND[1]), '#define BLUE0 '+f(K.BLUE[0]), '#define BLUE1 '+f(K.BLUE[1]), '#define FBLUE0 BLUE0', '#define BT0 1.', '#define BT1 0.',
+    '#define CREW0 '+f(K.CREW[0]), '#define CREW1 '+f(K.CREW[1]), '#define CREWZ0 '+f(K.CREW_Z[0]), '#define CREWZ1 '+f(K.CREW_Z[1]),
+    '#define NX0 '+f(K.NOSE_X0), '#define FDR vec4('+K.FDOOR.map(f).join(',')+')', '#define OPW '+f(K.OPEN[0]), '#define OPZ '+f(K.OPEN[1]), '#define OPR '+f(K.OPEN[2]),
+    '#define DOORX vec4('+K.DOORX.map(f).join(',')+')', '#define PILX ('+f(K.PIL)+'*uHx.x)', '#define CREWTOP 9.',
+    ...k8ColorDefs(k8lin(.20,.25,.28)).filter(s=>s.indexOf(K.TAG==='5'?'C_BLUE ':'C_IVORY ')<0),
+    '#define C_PILLAR '+knC(k8lin(.80,.81,.82)), '#define FWP 0.006', '#define C_MASK '+knC(k8lin(.030,.040,.070)), '#define NWIN 26'];
+  if(K.TAG==='5') L.push('#define C_BLUE '+knC(k8lin(.20,.25,.62)), '#define C_NOSE '+knC(k8lin(.64,.605,.55)),
+    '#define SWEEP(x) '+knPL('(x)',K.SWEEP), '#define MASKX(z) '+knPL('(z)',K.MASKX), '#define MASKY(y) '+knPL('(y)',K.MASKY),
+    '#define GL1 '+knPoly(K.GLASS[0]), '#define GL2 '+knPoly(K.GLASS[1]), '#define FR1 '+knPoly(K.FRAME[0]), '#define FR2 '+knPoly(K.FRAME[1]));
+  else { L.push('#define C_IVORY '+knC(KN_CREAM), '#define C_RING '+knC(k8lin(.74,.04,.36)));
+    const V=K.OVAL, ov=a=>'(Z>'+f(V.z)+'?pow(ay/'+f(a[0])+','+f(a[3])+')+pow((Z-'+f(V.z)+')/'+f(a[1])+','+f(a[3])+'):pow(ay/'+f(a[0])+','+f(a[4])+')+pow(('+f(V.z)+'-Z)/'+f(a[2])+','+f(a[4])+'))', E=K.WINE;
+    L.push('#define OVO '+ov(V.o), '#define OVI '+ov(V.i), '#define WNZ (Z>'+f(E[1])+'?0.:pow(('+f(E[1])+'-Z)/'+f(E[2])+','+f(E[3])+'))', '#define WNA '+f(E[0]), '#define WNP '+f(E[3]), '#define WNT '+f(E[4]),
+      '#define WNS vec4('+K.WINS.map(f).join(',')+')', '#define PAN vec3('+K.PANEL.map(f).join(',')+')'); }
+  return L.join('\n')+'\n';
+}; }
+const KN_FRAG_MAIN=K9_FRAG_MAIN.split('  if(onLeaf>.5) col=C_DOOR;')[0]+`
+  if(onLeaf>.5) col=C_DOOR;
+  if(Z<Z_FLR-.004) col=mix(col,C_BELOW,.18);
+  col=mix(col,C_ROOF,roof); painted=max(painted,roof);
+#define PAINT(c,k) { float kk=clamp(k,0.,1.); col=mix(col,c,kk); painted=max(painted,step(.5,kk)); }
+#define DISC(cx,cz,r) (clamp(((r)-length(vec2(Xs-(cx),Z-(cz))))/max(ff.x,ff.y)+.5,0.,1.)*isSide)
+  float Xs=X*uHx.x, body=(1.-onLeaf);                       // Xs=新宿方を+とする位置
+#ifdef KN5
+  // 5000系:窓上の帯(先頭車は乗務員扉へ斜めに下りる)と、扉も通る青い帯
+  #ifdef K8_CAB
+  float cabF=step(CREW1+.005,X);
+  if(cabF>.5){ col=C_NOSE; painted=.4; k8Spec=1.3; }        // 前頭部の下は金属色の塗装(FRP)
+  float bEnd=mix(9.68,9.49,(Z-BLUE0)/(BLUE1-BLUE0));
+  PAINT(C_BLUE,blue*step(X,bEnd)*step(Z,2.))
+  PAINT(C_RED,step(RED0,Z)*step(X,7.98)*step(Z,RED1)*isSide)
+  PAINT(C_RED,step(7.98,X)*step(SWEEP(X),Z)*(cabF>.5?1.:step(Z,RED1)))
+  #else
+  PAINT(C_BLUE,blue) PAINT(C_RED,red*isSide)
+  #endif
+#endif
+#ifdef KN2
+  // 2000系:雨どいの下の帯・足元の紺の帯(扉には無い)・円の模様
+  float nav=blue*body*isSide, mg=red*isSide;
+  #ifdef K8_CAB
+  nav*=step(X,8.20-.02*step(BLUE1-.02,Z)-.02*step(Z,BLUE0+.02));
+  mg*=step(length(vec2(max(X-8.79,0.),Z-(RED0+RED1)*.5)),(RED1-RED0)*.5+.002*step(X,8.79)+.0005);
+  #endif
+  if(body>.5&&Z<RED0&&Z>Z_FLR){
+    vec3 CI=vec3(.888,.780,.604), CL=vec3(.319,.694,.930), CB=vec3(.054,.445,.870), CP=vec3(.905,.468,.730), CK=vec3(.896,.080,.355), CV=vec3(.537,.386,.838), CR=vec3(.690,.020,.092);
+    if(uHx.y<.5){
+      PAINT(CI,DISC(3.20,2.63,.69)) PAINT(CL,DISC(3.22,2.66,.535)) PAINT(mix(CB,CL,.25),DISC(3.81,3.00,.21)*.85) PAINT(CB,DISC(3.27,2.84,.25))
+      PAINT(CI,DISC(5.75,2.98,.285)) PAINT(C_RED,DISC(6.12,2.905,.158))
+    }else{                                                  // 5号車の大型窓のまわり
+      PAINT(CI,DISC(4.70,2.84,1.560)) PAINT(CL,DISC(4.70,2.84,1.345))
+      float b1=DISC(3.38,1.69,.246), b2=DISC(3.88,1.62,.310); PAINT(CB,max(b1,b2)) PAINT(CI,b1*b2)
+      PAINT(CI,DISC(5.60,2.98,.275)) PAINT(C_RED,DISC(5.99,2.905,.150))
+    }
+    PAINT(CI,DISC(-3.50,2.60,.66)) PAINT(CP,DISC(-3.52,2.66,.53)) PAINT(mix(CK,CP,.15),DISC(-4.00,3.00,.21)*.9) PAINT(CK,DISC(-3.55,2.845,.25))
+    PAINT(CI,DISC(-5.80,2.98,.285)) PAINT(C_RED,DISC(-6.17,2.905,.158))
+    PAINT(CI,DISC(-.16,1.17,.685)) PAINT(CV,DISC(-.16,1.17,.510))
+  #ifdef K8_CAB
+    if(X<0.){
+  #else
+    {
+  #endif
+      float e=sign(Xs); PAINT(CR,max(DISC(e*8.17,2.92,.19),DISC(e*8.28,2.77,.19))) PAINT(CI,max(DISC(e*8.85,1.87,.25),DISC(e*9.17,1.58,.26))) }
+  }
+  #ifdef K8_CAB
+  if(X>CREW1+.005){ col=C_IVORY; painted=1.; nav=0.; mg=0.; }
+  #endif
+  PAINT(C_BLUE,nav) PAINT(C_RED,mg)
+#endif
+  if(onLeaf>.5){
+    float dd=1e3; for(int k=0;k<4;k++) dd=min(dd,abs(Xl-DOORX[k]));
+    col=mix(col,C_RUB,k8cv(dd,-.0055,.0055,ff.x));
+  }
+  col=mix(col,C_RUB,doorLine*isSide);
+  { float gd=1e3; for(int k=0;k<4;k++) gd=min(gd,abs(X-DOORX[k])); if(gd<.70) col=mix(col,C_GROOVE,isSide*k8cv(Z,3.066,3.074,ff.y)); }   // 扉の上の雨どい
+#ifdef K8_CAB
+  { float cr=k8rr(vec2(X,Z),vec4(CREW0,CREW1,CREWZ0,CREWZ1),.03,.005), ci=k8rr(vec2(X,Z),vec4(CREW0+.08,CREW1-.13,CREWZ0+.01,CREWZ1-.06),.02,.005);   // 乗務員扉:明るい枠と奥の戸
+    if(isSide>.5&&cr<0.&&glass<.5){ if(ci>0.) col=C_PILLAR; else if(col.g>.3) col=C_DOOR*.82; }
+    col=mix(col,C_RUB,isSide*max(k8cv(cr,-.008,0.,K8FW(cr)),k8cv(ci,-.005,.005,K8FW(ci)))); }
+#endif
+  if(kindBig>.5&&frame>.01) col=mix(col,C_PILLAR,frame); else col=mix(col,C_PILLAR,frame*.8);   // 窓枠は銀(8000・9000系は黒いゴム)
+  if(pillar>.5) { col=C_PILLAR; painted=1.; }
+  if(inGap>.5) discard;
+  if(glass>.5) discard;
+#ifdef K8_CAB
+  float ay=abs(Y);
+  if(X>7.9){
+  #ifdef KN5
+    float mk=Z>1.83?step(MASKX(Z),X):step(MASKY(ay),Z)*step(9.6,X);
+    if(mk>.5){ col=C_MASK; painted=0.; k8Spec=2.2;
+      if(X>9.2){
+        float g=max(min(GL1,1e3),-1e3), h=GL2, u1=FR1, u2=FR2;
+        if(min(g,h)<0.){ col=C_FGLASS*(1.15-.35*(Z-2.)); }
+        else col=mix(col,vec3(.13,.14,.16),max(k8cv(u1,-.004,.004,K8FW(u1)),k8cv(u2,-.004,.004,K8FW(u2))));   // 窓の外の細い枠
+      } }
+  #endif
+  #ifdef KN2
+    if(X>NX0+.08||(Z>Z_SH0-.02&&X>9.0)){
+      float vo=OVO, vi=OVI;
+      if(vo<1.){ col=C_RING; painted=1.; }
+      if(vi<1.){ col=C_MASK; painted=0.; k8Spec=2.2;
+        float w=pow(ay/WNA,WNP)+WNZ, iw=max(step(WNS.x,Y)*step(Y,WNS.y),step(WNS.z,Y)*step(Y,WNS.w));
+        if(w<1.&&iw>.5&&Z<WNT) col=C_FGLASS*(1.15-.35*(Z-2.));
+        else if(w<1.12&&Z<WNT+.035&&Y>WNS.x-.03&&(Y<WNS.y+.03||Y>WNS.z-.03)&&Y<WNS.w+.03) col=vec3(.010,.013,.020);
+        float pz=PAN.z-(PAN.z-PAN.y)*pow(ay/PAN.x,2.4);                         // 表示器のまわりの、上が弧の枠
+        float pd=max(Z-pz,PAN.y-Z); col=mix(col,vec3(.16,.17,.19),k8cv(pd,-.005,.005,K8FW(pd)));
+      } }
+  #endif
+    if(X>9.3){                                              // 非常扉の線・連結器の上の開口
+      if(Nn.x>.12&&Y<0.){ float dl=k8rr(vec2(Y,Z),FDR,.03,.02); col=mix(col,vec3(.004),k8cv(dl,-.007,.007,K8FW(dl))); }
+      if(k8rr(vec2(Y,Z),vec4(-OPW,OPW,.5,OPZ),OPR,.01)<0.){ col=vec3(.006); painted=1.; }
+    }
+  }
+#endif
+  if(!gl_FrontFacing){ col=C_INSIDE; painted=1.; }
+  diffuseColor.rgb=col;
+  if(painted>.5) k8Spec=min(k8Spec,.45);
+`.replace('if(kindBig>.5&&frame>.01) col=mix(col,C_PILLAR,frame); else ','');
+const knBodyMat=K=>{ const defs=knShaderDefs(K); return (cab,big)=>carBodyMat(cab,big?(big>0?KN_WIN.big:KN_WIN.bigR):cab?KN_WIN.cab:KN_WIN.mid,defs,KN_FRAG_MAIN,'kn'+K.TAG+'body',{series:K.TAG+'000'}); };
+// 位置の同じ頂点の法線を平均して、曲がった面をなめらかに見せる(i0=頂点の配列の始まり)
+function knSmooth(B,i0){ const m=new Map(), key=i=>B.P[i].toFixed(4)+','+B.P[i+1].toFixed(4)+','+B.P[i+2].toFixed(4);
+  for(let i=i0;i<B.P.length;i+=3){const k=key(i), v=m.get(k)||[0,0,0]; for(let j=0;j<3;j++) v[j]+=B.N[i+j]; m.set(k,v);}
+  for(let i=i0;i<B.P.length;i+=3){const v=m.get(key(i)), l=Math.hypot(...v); if(l>.2) for(let j=0;j<3;j++) B.N[i+j]=v[j]/l;} }
+/* ---- 前頭部の部品 ---- */
+function knFrontGeos(K){
+  const G={}, mk=f=>{const B=new K8B(); f(B); return B.geo();}, hw=K.HWB, ns=knNose(K), five=K.TAG==='5';
+  // 前面の面の上の点(off=面の向きへ浮かせる)
+  const PN=(y,z,off)=>{ const X=v=>ns(z,Math.max(-.9999,Math.min(.9999,v/hw)),hw), d=(X(y+.002)-X(y-.002))/.004, e=(ns(z+.01,y/hw,hw)-ns(z-.01,y/hw,hw))/.02, l=Math.hypot(1,d,e); return [X(y)+off/l,y-off*d/l,z-off*e/l]; };
+  // 凸多角形を y の細い帯に切って面に沿わせる
+  const fill=(B,pts,off,col,m)=>{ const y0=Math.min(...pts.map(p=>p[0])), y1=Math.max(...pts.map(p=>p[0])); m=m||Math.max(1,Math.ceil((y1-y0)/.10));
+    const span=y=>{ let a=1e9,b=-1e9; for(let i=0;i<pts.length;i++){const p=pts[i], q=pts[(i+1)%pts.length], lo=Math.min(p[0],q[0]), hi=Math.max(p[0],q[0]); if(y<lo-2e-5||y>hi+2e-5) continue;
+      if(hi-lo<1e-9){a=Math.min(a,p[1],q[1]);b=Math.max(b,p[1],q[1]);} else {const z=p[1]+(q[1]-p[1])*Math.min(1,Math.max(0,(y-p[0])/(q[0]-p[0])));a=Math.min(a,z);b=Math.max(b,z);}} return [a,b]; };
+    const ys=[...new Set(pts.map(p=>+p[0].toFixed(5)).concat(Array.from({length:m+1},(_,i)=>+(y0+(y1-y0)*i/m).toFixed(5))))].sort((a,b)=>a-b);
+    for(let i=0;i+1<ys.length;i++){ if(ys[i+1]-ys[i]<1e-4) continue; const a=span(ys[i]), b=span(ys[i+1]); B.quad(PN(ys[i],a[0],off),PN(ys[i+1],b[0],off),PN(ys[i+1],b[1],off),PN(ys[i],a[1],off),col); } };
+  const rect=(B,r,off,n)=>{ for(let i=0;i<n;i++){const a=r[0]+(r[1]-r[0])*i/n, b=r[0]+(r[1]-r[0])*(i+1)/n; B.quad(PN(a,r[2],off),PN(b,r[2],off),PN(b,r[3],off),PN(a,r[3],off),[1,1,1],[[i/n,0],[(i+1)/n,0],[(i+1)/n,1],[i/n,1]]);} };
+  const ell=(c,ry,rz,n,t)=>Array.from({length:n},(_,i)=>{const a=i/n*2*Math.PI, u=ry*Math.cos(a), v=rz*Math.sin(a), q=t||0; return [c[0]+u*Math.cos(q)-v*Math.sin(q),c[1]+u*Math.sin(q)+v*Math.cos(q)];});
+  const ring=(B,P,Q,o1,o2,col)=>{ for(let i=0;i<P.length;i++){const j=(i+1)%P.length; B.quad(PN(...P[i],o1),PN(...P[j],o1),PN(...Q[j],o2),PN(...Q[i],o2),col);} };
+  const both=f=>B=>{ for(const s of [-1,1]) f(B,s); }, W=[1,1,1], mir=(p,s)=>p.map(q=>[s*q[0],q[1]]);
+  if(five){
+    /* 標識灯のユニット(黒の中の水滴の形の樹脂の窓):内の下に前照灯(花びらの形に並ぶ LED)、外に尾灯、上と内の縁に沿う装飾灯の点線 */
+    const U=[[.585,1.456],[.745,1.513],[.915,1.592],[1.10,1.805],[.96,1.768],[.80,1.727],[.68,1.700],[.615,1.650],[.585,1.56]];
+    const line=[[1.045,1.782],[.93,1.752],[.80,1.712],[.69,1.680],[.632,1.635],[.612,1.57],[.612,1.50]], dots=[]; { let L=0; const seg=[]; for(let i=0;i+1<line.length;i++){const l=Math.hypot(line[i+1][0]-line[i][0],line[i+1][1]-line[i][1]); seg.push([L,l,i]); L+=l;} for(let k=0;k<26;k++){const d=L*k/25, g=seg.find(q=>d<=q[0]+q[1]+1e-6)||seg[seg.length-1], t=(d-g[0])/g[1], a=line[g[2]], b=line[g[2]+1]; dots.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);} }
+    const dia=(B,c,r,off,col)=>B.quad(PN(c[0]-r,c[1],off),PN(c[0],c[1]-r,off),PN(c[0]+r,c[1],off),PN(c[0],c[1]+r,off),col);
+    G.case=mk(both((B,s)=>{ fill(B,mir(U,s),.004,k8lin(.20,.23,.28),6); fill(B,ell([s*.742,1.588],.066,.066,16),.006,k8lin(.09,.10,.11),6); fill(B,ell([s*.898,1.662],.056,.056,16),.006,k8lin(.10,.05,.06),6); }));
+    G.hl=mk(both((B,s)=>{ for(let i=0;i<7;i++){const a=i/6*2*Math.PI, r=i<6?.028:0; fill(B,ell([s*.742+r*Math.cos(a),1.588+r*Math.sin(a)],.018,.018,10),.009,W,4);} for(const d of dots) dia(B,[s*d[0],d[1]],.0055,.007,W); }));
+    G.hlGlow=mk(both((B,s)=>fill(B,ell([s*.742,1.588],.078,.078,20),.012,W,8)));
+    G.tl=mk(both((B,s)=>fill(B,ell([s*.898,1.662],.042,.042,16),.009,W,6))); G.tlGlow=mk(both((B,s)=>fill(B,ell([s*.898,1.662],.075,.075,16),.012,W,6)));
+  }else{
+    /* 前照灯(黒い卵形の座・銀の輪・点の並ぶ輪・中心の LED)。尾灯は銀の輪の内の輪が赤く光る */
+    const c=K.LAMP, C=s=>[s*c[0],c[1]];
+    G.case=mk(both((B,s)=>{ fill(B,ell([s*(c[0]-.006),c[1]-.004],.222,.166,28,-s*.30),.004,k8lin(.05,.05,.055),12);
+      ring(B,ell(C(s),.172,.148,28,-s*.2),ell(C(s),.150,.130,28,-s*.2),.006,.016,k8lin(.62,.64,.66)); ring(B,ell(C(s),.150,.130,28,-s*.2),ell(C(s),.132,.116,28,-s*.2),.016,.008,k8lin(.36,.38,.40));
+      fill(B,ell(C(s),.130,.114,24),.006,k8lin(.24,.26,.27),8); }));
+    G.hl=mk(both((B,s)=>{ for(let i=0;i<9;i++){const a=i/8*2*Math.PI, r=i<8?.046:0; fill(B,ell([s*c[0]+r*Math.cos(a),c[1]+r*Math.sin(a)*.92],i<8?.020:.032,i<8?.020:.030,10),.010,W,4);}
+      for(let i=0;i<40;i++){const a=i/40*2*Math.PI, y=s*c[0]+.118*Math.cos(a), z=c[1]+.103*Math.sin(a), r=.0045; B.quad(PN(y-r,z,.010),PN(y,z-r,.010),PN(y+r,z,.010),PN(y,z+r,.010),W);} }));
+    G.hlGlow=mk(both((B,s)=>fill(B,ell(C(s),.150,.130,24),.018,W,10)));
+    G.tl=mk(both((B,s)=>ring(B,ell(C(s),.110,.096,28),ell(C(s),.082,.072,28),.011,.011,W))); G.tlGlow=mk(both((B,s)=>ring(B,ell(C(s),.135,.118,28),ell(C(s),.060,.052,28),.018,.018,W)));
+  }
+  G.vc=mk(B=>{
+    const bk=k8lin(.045,.047,.055), skc=five?k8lin(.80,.03,.40):KN_CREAM, dark=k8lin(.03,.03,.035), pr=five?k8lin(.50,.44,.34):k8lin(.30,.30,.29);
+    // ワイパー:[付け根, 腕の先, 払拭板の上, 払拭板の下]。腕は2本の平行リンク
+    for(const w of K.WIPER){ const [a,b,t,u]=w, l=Math.hypot(b[0]-a[0],b[1]-a[1]), n=[-(b[1]-a[1])/l*.022,(b[0]-a[0])/l*.022], Q=(p,o)=>PN(p[0],p[1],o);
+      B.cyl(Q(a,0),Q(a,.045),.030,10,bk); B.cyl(Q([a[0]+n[0],a[1]+n[1]],.035),Q([b[0]+n[0],b[1]+n[1]],.040),.009,6,bk); B.cyl(Q([a[0]-n[0],a[1]-n[1]],.035),Q([b[0]-n[0],b[1]-n[1]],.040),.007,6,bk);
+      B.cyl(Q(u,.026),Q(b,.030),.008,5,bk); B.cyl(Q(b,.030),Q(t,.026),.008,5,bk); }
+    for(const s of [-1,1]){ const S=K.SLOT, a=Math.min(s*S[0],s*S[1]), b=Math.max(s*S[0],s*S[1]); const q=(y,z,o)=>PN(y,z,o);              // 足掛け(手すり)の黒い板
+      B.quad(q(a,S[2]+.012,.004),q(b,S[2]+.012,.004),q(b,S[2]+.022,.040),q(a,S[2]+.022,.040),dark); B.quad(q(a,S[2]-.020,.042),q(b,S[2]-.020,.042),q(b,S[2]+.022,.040),q(a,S[2]+.022,.040),bk); }
+    B.cyl(PN(five?.27:.27,five?2.0:1.81,0),PN(five?.27:.27,five?2.0:1.81,.03),.022,8,bk);                                          // 洗浄液の口
+    /* スカート:平面形は車体の前面と同じ丸み。高さごとの外の半幅と中央の開口の半幅(写真)を並べて、開口の両脇(と下)に面を張る */
+    const R=K.SKZ, m=12, x0=K.NOSE_X0-.10, xt=knLerp(K.PROF,.96)-.015, SP=(y,z,h,d)=>{ const s=Math.min(1,Math.abs(y)/h), k=Math.pow(Math.max(0,1-Math.pow(s,K.NOSE_N)),1/K.NOSE_N), xr=x0+(1.38-h)*.55; return [xr+(xt-(d||0)-xr)*k,y,z]; };
+    const n0=B.P.length;
+    for(let r=0;r+1<R.length;r++){ const a=R[r], b=R[r+1]; if(a[0]-b[0]<1e-6) continue;
+      for(const s of [-1,1]) for(let i=0;i<m;i++){ const e=t=>Math.pow(Math.sin(t*Math.PI/2),2/K.NOSE_N), Y=(q,i)=>{const s0=Math.pow(q[2]/q[1],K.NOSE_N/2), t0=Math.asin(s0)/(Math.PI/2); return s*q[1]*e(t0+(1-t0)*i/m);};
+        const p=[SP(Y(b,i),b[0],b[1]),SP(Y(b,i+1),b[0],b[1]),SP(Y(a,i+1),a[0],a[1]),SP(Y(a,i),a[0],a[1])]; B.poly(s>0?p:p.reverse(),skc); } }
+    knSmooth(B,n0);
+    { const z1=R[0][0], n=16; for(let i=0;i<n;i++){ const f=knSpan(K,n), a=f(i)*1.35, b=f(i+1)*1.35; B.quad(SP(a,z1-.01,1.36,.05),SP(b,z1-.01,1.36,.05),SP(b,K.Z_BOT+.01,1.36,.05),SP(a,K.Z_BOT+.01,1.36,.05),dark); } }   // 車体とスカートの間の黒い帯
+    if(five) for(const s of [-1,1]){ const c=[[1.02,.40],[1.175,.43],[1.255,.75],[1.05,.70]], hz=z=>knLerp(R.map(r=>[r[0],r[1]]).reverse(),z), n=6;   // 外寄りの黒いくぼみ(面に沿わせる)
+        const V=(i,j)=>{const u=i/n, v=j/n, f=k=>(c[0][k]*(1-u)+c[1][k]*u)*(1-v)+(c[3][k]*(1-u)+c[2][k]*u)*v; return SP(s*f(0),f(1),hz(f(1)),-.022);};
+        for(let i=0;i<n;i++) for(let j=0;j<n;j++){const q=[V(i,j),V(i+1,j),V(i+1,j+1),V(i,j+1)]; B.poly(s>0?q:q.reverse(),dark);} }
+    // 密着連結器(上下の受け板・四角錐の頭と受けの穴)と、下の電気連結器の箱、床下
+    const xc=xt+.10; B.box(xt-.9,xc-.08,-.12,.12,.80,.95,dark); B.box(xc-.08,xc,-.17,.17,.94,1.03,pr); B.box(xc-.08,xc,-.17,.17,.68,.755,pr); B.cyl([xc-.08,0,1.03],[xc,0,1.03],.045,12,pr);
+    B.box(xc-.08,xc-.02,-.165,.165,.755,.94,bk); { const f=[[xc,-.145,.765],[xc,.005,.765],[xc,.005,.930],[xc,-.145,.930]], t=[[xc+.09,-.10,.815],[xc+.09,-.04,.815],[xc+.09,-.04,.88],[xc+.09,-.10,.88]]; for(let i=0;i<4;i++){const j=(i+1)%4; B.quad(f[i],f[j],t[j],t[i],k8lin(.13,.13,.14));} B.poly(t,k8lin(.13,.13,.14)); }
+    B.cyl([xc-.02,-.22,.53],[xc-.02,.22,.53],.085,14,k8lin(.05,.055,.075)); B.box(xc-.20,xc-.06,-.25,.25,.45,.62,dark); B.box(xc-.22,xc-.14,-.42,.42,.63,.68,bk);
+    for(const s of [-1,1]) B.box(xc-.24,xc-.16,s>0?.27:-.42,s>0?.42:-.27,.70,.93,bk);
+    B.box(8.9,xt-.30,-1.05,1.05,.70,K.Z_BOT,dark); B.box(xt-.62,xt-.32,-.84,.84,.30,.72,dark);
+    if(five){ // 屋根の前の黒い覆い(FRP)。屋根より 5cm 高く、窓の上の丸みへつながる
+      const zr=y=>KN.Z_SH0+(KN.Z_CROWN-KN.Z_SH0)*Math.sqrt(Math.max(0,1-Math.pow(y/hw,4))), xs=[7.96,8.05,8.3,8.7,9.0,9.18,9.32], lf=[0,.030,.045,.050,.045,.030,-.02], n=12, bm=k8lin(.030,.040,.070);
+      const V=(i,j)=>{const y=-1.16+2.32*j/n; return [xs[i],y,Math.min(zr(y),i>4?knTop(K,xs[i],y):9)+lf[i]*Math.sqrt(1-Math.pow(y/1.17,6))-.004];};
+      const n1=B.P.length; for(let i=0;i+1<xs.length;i++) for(let j=0;j<n;j++) B.quad(V(i,j),V(i+1,j),V(i+1,j+1),V(i,j+1),bm); knSmooth(B,n1); }
+  });
+  { const L=K.LED; G.kind=mk(B=>rect(B,[L[0],L[1],L[3],L[4]],.004,3)); G.dest=mk(B=>rect(B,[L[1],L[2],L[3],L[4]],.004,5)); }
+  G.num=mk(B=>rect(B,K.NUM,.004,4)); if(K.LOGO) G.logo=mk(B=>rect(B,K.LOGO,.004,4));
+  { const q=K.PASS, sh=(s,r)=>q[3]?[[s*q[0]-r,q[1]-r],[s*q[0]+r,q[1]-r],[s*q[0]+r,q[1]+r],[s*q[0]-r,q[1]+r]]:ell([s*q[0],q[1]],r,r,18);   // 識別灯(5000系=四角、2000系=丸)
+    G.pass=mk(both((B,s)=>fill(B,sh(s,q[2]),.006,W,4))); G.passGlow=mk(both((B,s)=>fill(B,sh(s,q[2]+.014),.010,W,4))); }
+  return G;
+}
+// 前面の丸みの上での高さ(屋根の前の覆いが、車体の面より上に出ないように)
+function knTop(K,x,y){ const ns=knNose(K); let lo=2.8, hi=KN.Z_CROWN; for(let i=0;i<24;i++){ const z=(lo+hi)/2, row=KN.Z_SH0>=z?K.HWB:K.HWB*Math.pow(Math.max(0,1-Math.pow((z-KN.Z_SH0)/(KN.Z_CROWN-KN.Z_SH0),2)),.25); if(Math.abs(y)<row&&ns(z,Math.abs(y)/row,row)>x) lo=z; else hi=z; } return lo; }
+function knDetailGeo(K,cab){
+  const B=new K8B(), hw=K.HWB;
+  if(cab){ for(const s of [-1,1]) for(const xh of [K.HANDRAIL[0],K.HANDRAIL[1]]){                     // 手すりは埋め込み(8000・9000系と同じ指示:正面から見えない)
+      const yy=d=>[Math.min(s*hw,s*(hw+d)),Math.max(s*hw,s*(hw+d))], g=yy(.0008), r=yy(.0015), z0=K.HANDRAIL[2], z1=K.HANDRAIL[3];
+      B.box(xh-.025,xh+.025,g[0],g[1],z0,z1,K8C.groove); B.box(xh-.008,xh+.008,r[0],r[1],z0+.06,z1-.06,K8C.trim); }
+    B.box(7.33,7.62,-.16,.16,KN.Z_CROWN-.01,KN.Z_CROWN+.045,K8C.trim); B.cyl([6.55,0,KN.Z_CROWN-.01],[6.55,0,KN.Z_CROWN+.05],.11,12,K8C.white); B.cyl([6.55,0,KN.Z_CROWN+.05],[6.55,0,KN.Z_CROWN+.30],.045,12,K8C.white); }   // 屋根のアンテナ
+  for(const s of [-1,1]) B.box(-K.LEN/2+.05,cab?9.0:K.LEN/2-.05,s>0?hw-.004:-hw-.014,s>0?hw+.014:-hw+.004,K.Z_SH0-.004,K.Z_SH0+.020,K8C.trim);                    // 雨どい
+  return B.geo();
+}
+/* 側面の小物:表示器(中央の扉間の窓の上。やや京王八王子方)・車側灯(縦の細い灯)・スピーカー(四角い板)・扉の非常コックの蓋・カメラ */
+function knSideFitGeo(K){
+  const B=new K8B(), hw=K.HWB, L=K.SLED; if(!L) return B.geo();
+  for(const s of [-1,1]){ const box=(x0,x1,z0,z1,d,c)=>B.box(x0,x1,s>0?hw:-hw-d,s>0?hw+d:-hw,z0,z1,c);
+    box(L[0]-.022,L[1]+.022,L[2]-.014,L[3]+.012,.004,K8C.trim); box(L[0]-.010,L[1]+.010,L[2]-.006,L[3]+.006,.006,K8C.led);
+    box(.52,.575,3.07,3.21,.022,K8C.white); B.cyl([.547,s*(hw+.022),3.10],[.547,s*(hw+.028),3.10],.020,10,K8C.tailOff);
+    for(const x of [-4.72,4.57]){ box(x-.115,x+.115,3.02,3.21,.012,K8C.trim); for(let k=0;k<5;k++) box(x-.085,x+.085,3.05+k*.030,3.062+k*.030,.014,K8C.acL); }
+    B.cyl([-.82,s*hw,3.117],[-.82,s*(hw+.03),3.117],.030,10,K8C.under);
+    for(const x of [-5.40,5.40]){ box(x-.10,x+.10,1.255,1.500,.003,k8lin(.70,.71,.72)); box(x-.012,x+.012,1.29,1.315,.005,K8C.tailOff); } }
+  return B.geo();
+}
+/* ---- 文字 ---- */
+// LED 表示器(フルカラー):種別は地の色に白い文字、行先は黒地に白い文字
+const KN_KIND_BG={'特急':'#d4056b','急行':'#1f9a62','各停':'#20242c'};
+const knLedBox=(txt,bg,w,h)=>k8Tex('knled'+txt+bg+w+'x'+h,w,h,function(cx){ cx.fillStyle=bg; cx.fillRect(0,0,w,h); cx.fillStyle='#fdfdf8'; k8fitText(cx,txt,w/2,h/2,w*.90,h*.80,'bold '+h+'px '+K8_FONT); });
+function knSideLed(kind,dest,w,h){ return k8Tex('knsled'+kind+dest+w+'x'+h,w,h,function(cx){ cx.fillStyle='#07080a'; cx.fillRect(0,0,w,h); cx.fillStyle=KN_KIND_BG[kind]||'#d4056b'; cx.fillRect(w*.01,h*.05,w*.32,h*.90);
+  cx.fillStyle='#fdfdf8'; k8fitText(cx,k8KindTxt(kind),w*.17,h/2,w*.29,h*.72,'bold 64px '+K8_FONT); k8fitText(cx,k8DestTxt(dest),w*.665,h/2,w*.60,h*.72,'bold 64px '+K8_FONT); }); }
+const knText=(key,w,h,f)=>k8Paint('kn'+key+w+'x'+h,w,h,f);
+// 5000系の数字は角ばった斜体(写真 5731)。線で組む
+function knNum5(num,col,w,h){ return knText('n5'+num+col,w,h,function(cx){ cx.clearRect(0,0,w,h); const n=num.length, sl=.20*h, cw=(w-sl)/(n-.15), t=h*.19, S={0:'M0 0H1V1H0Z',1:'M.55 0V1',2:'M0 0H1V.5H0V1H1',3:'M0 0H1V1H0M.25 .5H1',4:'M.15 0V.62H1M.75 .25V1',5:'M1 0H0V.46H1V1H0',6:'M1 0H0V1H1V.46H0',7:'M0 0H1L.35 1',8:'M0 0H1V1H0ZM0 .5H1',9:'M1 .5H0V0H1V1H0'};
+  cx.strokeStyle=col; cx.lineWidth=t; cx.lineJoin='miter'; cx.lineCap='butt';
+  for(let i=0;i<n;i++){ const x0=i*cw+t/2, W=cw*.80-t, H=h-t; cx.beginPath(); let px=0,py=0; const pt=(a,b,mv)=>{px=a;py=b;const X=x0+a*W+sl*(1-(t/2+b*H)/h), Y=t/2+b*H; mv?cx.moveTo(X,Y):cx.lineTo(X,Y);};
+    for(const m of S[num[i]].match(/[MHVLZ][^MHVLZ]*/g)){ const a=m.slice(1).trim().split(/ +/).map(Number); if(m[0]==='M') pt(a[0],a[1],true); else if(m[0]==='H') pt(a[0],py); else if(m[0]==='V') pt(px,a[0]); else if(m[0]==='L') pt(a[0],a[1]); else cx.closePath(); } cx.stroke(); } }); }
+const knNum2=(num,col,w,h)=>knText('n2'+num+col,w,h,function(cx){ cx.clearRect(0,0,w,h); cx.fillStyle=col; k8fitText(cx,num,w/2,h/2,w*.99,h*.97,'bold '+h+'px Arial,Helvetica,sans-serif',0,true); });
+const knCarNo=(K,n)=>knText('c'+K.TAG+n,K.TAG==='5'?166:128,K.TAG==='5'?114:128,function(cx,w,h){ cx.clearRect(0,0,w,h); if(K.TAG==='5'){ const r=h*.14; cx.fillStyle='#22337f'; cx.beginPath(); cx.moveTo(r,0); cx.arcTo(w,0,w,h,r); cx.arcTo(w,h,0,h,r); cx.arcTo(0,h,0,0,r); cx.arcTo(0,0,w,0,r); cx.closePath(); cx.fill(); }
+  cx.fillStyle='#ffffff'; k8fitText(cx,String(n),w/2,h/2,w*(n>9?.62:.34),h*.62,'bold '+Math.round(h*.8)+'px Arial,Helvetica,sans-serif',0,false); });
+const knLogoW=(w,h)=>knText('logoW',w,h,function(cx){ cx.clearRect(0,0,w,h); cx.fillStyle='#f4f4f2'; k8fitText(cx,'KEIO',w/2,h/2,w,h,'bold '+h+'px Arial,Helvetica,sans-serif',0.25,true);        // 黒地に白抜き。K の腕の横の切れ目
+  cx.globalCompositeOperation='destination-out'; for(let k=0;k<3;k++) cx.fillRect(w*.10,h*(.16+k*.11),w*(.17-.03*k),h*.035); cx.globalCompositeOperation='source-over'; });
+K5.SLED=[-.42,.18,3.045,3.182]; K2.SLED=[-.42,.18,3.098,3.235];
+const knGEO=K=>{
+  const rng=k8Rng(+K.TAG*1000), ns=knNose(K), C=44, SK=K.TAG;
+  const plate=(w,z,off)=>k8PlateGeo(0,w,z[1]-z[0],(z[0]+z[1])/2,off,K.HWB), bg=(wb,m)=>knPale(bogieNearGeo('beam',{xs:[-K.BOGIE_X,K.BOGIE_X],wb:wb,RO:RAIL_OFF,r:K.WHEEL,motor:m,under:KN.UNDER,zb:K.Z_BOT}));
+  const acs={L:K.AC_L,zt:K.AC_TOP,z0:K.Z_CROWN-.09,W:1.07,kind:'CU'};
+  const G={ shell:carShellGeo(KN_ROWS,ns,K.LEN,false), shellCab:carShellGeo(KN_ROWS,ns,K.LEN,true,knSpan(K,C)), detail:knDetailGeo(K,false), detailCab:knDetailGeo(K,true),
+    sideFit:knSideFitGeo(K), sideLed:(()=>{const B=new K8B(), L=K.SLED; for(const s of [-1,1]) k8SidePlate(B,s,(L[0]+L[1])/2,(L[2]+L[3])/2,L[1]-L[0],L[3]-L[2],.0075,K.HWB); return B.geo();})(),
+    near:[bg(2.2,true),bg(2.2,false)], bogieM:KN_BOGIE, bogieT:KN_BOGIE, under:k8UnderGeo(K), ac:acGeoOf(acs), acN:acGeoOf(acs,true), gang:k8GangGeo(K), pantoBits:k8PantoBitsGeo(K.Z_CROWN) };
+  if(SK==='5'){ G.plate=plate(.345,[2.655,2.765],.004); G.logo=plate(.42,[2.635,2.742],.004); G.car=plate(.25,[2.822,2.995],.004); G.cabLogo=plate(.56,[2.672,2.827],.004); }
+  else { G.plate=plate(.40,[2.925,3.045],.004); G.logo=plate(.40,[2.935,3.035],.004); G.car=plate(.26,[2.775,3.035],.004); G.cabLogo=plate(.55,[2.655,2.795],.004); }
+  G.front=knFrontGeos(K); G.panto=k8PantoGeos(K.Z_CROWN,[K8_PT.HINGE[0],K8_PT.HINGE[1]-(K8.Z_CROWN-K.Z_CROWN)]);
+  const ia=k8InteriorGeos(false,K), ic=k8InteriorGeos(true,K); G.room=ia.room; G.roomCab=ic.room; G.light=ia.light; G.lightCab=ic.light;
+  G.people=[0,1,2].map(()=>k8PeopleGeo(16,4,rng,false,K)); G.peopleCab=[0,1,2].map(()=>k8PeopleGeo(14,3,rng,true,K));
+  for(const k of ['glass','glassCab','glassBig','glassBigR']){ if(k.length>8&&SK==='5') continue; const B=new K8B(); for(const w of KN_WIN[{glass:'mid',glassCab:'cab',glassBig:'big',glassBigR:'bigR'}[k]]) if(w[6]!==2) for(const s of [-1,1]){ const y=s*(K.HWB-.003), p=[[w[0],y,w[2]],[w[1],y,w[2]],[w[1],y,w[3]],[w[0],y,w[3]]]; B.poly(s>0?p.reverse():p,[1,1,1]); } G[k]=B.geo(); }
+  G.doorGlass=k8DoorGlassGeo(K);
+  return G;
+};
+// 台車は明るい灰の塗装(写真)。8000・9000系と同じ形の色だけを明るくする
+function knPale(g){ const c=g.attributes.color.array; for(let i=0;i<c.length;i+=3){ const m=(c[i]+c[i+1]+c[i+2])/3, t=Math.min(.215,.02+m*2.7)/Math.max(m,1e-4); for(let k=0;k<3;k++) c[i+k]=(c[i+k]*.3+m*(.68+.02*k))*t; } return g; }
+const KN_BOGIE=quietRand(()=>knPale(k8BogieGeo(2.2,KN.BOGIE_X)));         // 遠くの台車(軸距 2.2m・電動車も付随車も同じ)
+const K5GEO=quietRand(()=>knGEO(K5)), K2GEO=quietRand(()=>knGEO(K2));
+/* 形式の表:makeCar が引く(幾何・諸元・塗り分け・編成の表・形の鍵) */
+const SERIES={
+  '8000':{GEO:K8GEO,SP:K8,SK:'8',mat:k8BodyMat,forms:K8_FORMATIONS,fit:K8_SIDEFIT},
+  '9000':{GEO:K9GEO,SP:K9,SK:'9',mat:k9BodyMat,forms:K9_FORMATIONS,fit:K9_SIDEFIT},
+  '5000':{GEO:K5GEO,SP:K5,SK:'5',mat:quietRand(()=>knBodyMat(K5)),forms:K5_FORMATIONS,kn:true},
+  '2000':{GEO:K2GEO,SP:K2,SK:'2',mat:quietRand(()=>knBodyMat(K2)),forms:K2_FORMATIONS,kn:true},
+};
 
 /* ============ 9c. 交差鉄道の車両:井の頭線 京王1000系(1751F)・世田谷線 東急300系(304F) ============
    2026-11 利用者指示「井の頭線は1751編成を、世田谷線は304編成をモデルに再度リアルに。京王8000・9000系に指示してきた内容・流れを
@@ -9270,10 +9639,10 @@ const K10_FRAG_MAIN=`
     float si=k8rr(vec2(xx,Z),vec4(b.x+FW,b.y-FW,b.z+FW,b.w-FW),max(r.x-FW,.004),max(r.y-FW,.004));
     if(si>0.) frame=max(frame,min(1.,FW/fe));             // 画素の中心が枠の中:枠が画素より太ければ全部、細ければその割合
     if(si<=0.){
-      float pc=abs(xx-(b.x+b.y)*.5);
+      float pc=abs(xx-(b.x+b.y)*.5-PILX);
       if(r.w>0. && pc<r.w) pillar=1.;
       else if(r.w>0. && pc<r.w+FWP) frame=1.;
-      else { glass=1.; if(kind>2.5 && Z>2.81) crewTop=1.; }
+      else { glass=1.; if(kind>2.5 && Z>CREWTOP) crewTop=1.; }
     } 
   }
   glass*=isSide; frame*=isSide; pillar*=isSide;
@@ -9681,7 +10050,7 @@ const K10GEO=(function(){
     detail:k10DetailGeo(false), detailCab:k10DetailGeo(true),
     sideFit:k8SideFitGeo(K10_SIDEFIT), sideLed:k8SideLedGeo(K10_SIDEFIT),
     bogieM:xBogieGeo(xs,K.WB[0],K), bogieT:xBogieGeo(xs,K.WB[1],K), wheelM:xWheelGeo(xs,K.WB[0],K), wheelT:xWheelGeo(xs,K.WB[1],K),
-    under:k8UnderGeo(K), ac:acGeoOf(K.AC_L,K.AC_TOP,K.Z_CROWN-.06,[-1.0,1.0],.38), gang:k8GangGeo(K), pantoBits:k8PantoBitsGeo(K.Z_CROWN),
+    under:k8UnderGeo(K), ac:acGeoOf({L:K.AC_L,zt:K.AC_TOP,z0:K.Z_CROWN-.10,W:1.03,kind:'HRB'}), acN:quietRand(()=>acGeoOf({L:K.AC_L,zt:K.AC_TOP,z0:K.Z_CROWN-.10,W:1.03,kind:'HRB'},true)), gang:k8GangGeo(K), pantoBits:k8PantoBitsGeo(K.Z_CROWN),
     num:k8PlateGeo(0,.40,.11,2.80,.004,K.HWB), carNo:k8PlateGeo(0,.10,.17,2.62,.004,K.HWB),
     cabLogo:k8PlateGeo(0,.40,.11,2.86,.005,K.HWB), emblem:k8PlateGeo(0,.36,.36,2.42,.005,K.HWB),
   };
@@ -9773,7 +10142,8 @@ function makeXCar(opt){
   { const px=S10?o.pside*SP.BOGIE_X:o.pside*SP.PANTO_X, parts=[[GEO.under,false,0]];
     if(S10) parts.push([GEO.ac,false,0]);
     if(o.panto) parts.push([GEO.pantoBits,false,px-o.pside*1.7]);
-    addMid(k8Merge(SK+'|mid|'+(o.panto?o.pside:0),parts),K8M.vc);
+    const nr=S10?quietRand(()=>k8Merge(SK+'|midN|'+(o.panto?o.pside:0),parts.map(p=>p[0]===GEO.ac?[GEO.acN,p[1],p[2]]:p))):undefined;   // 近くは冷房装置の細かい形
+    addMid(k8Merge(SK+'|mid|'+(o.panto?o.pside:0),parts),K8M.vc,undefined,nr);
     if(o.panto){
       const pg=new THREE.Group(); pg.position.x=px; if(o.pside<0) pg.rotation.y=Math.PI; g.add(pg); mid.push(pg);
       for(const [pgeo,pmat,pnear] of [[GEO.panto.base,M_PANS,GEO.panto.near.base],[GEO.panto.frame,M_PN,GEO.panto.near.frame],[GEO.panto.shoe,M_SH,GEO.panto.near.shoe]]) carInstReg(add(pgeo,pmat,pg),g,pnear);
@@ -9970,7 +10340,8 @@ function headPoolDraw(){
 function makeCar(opt){
   const o=Object.assign({cabF:false,cabR:false,panto:false,motor:false,hachi:1,num:'8000',
                          lights:'off',sign:null,crowd:0,series:'8000'},opt||{});
-  const S9=(o.series==='9000'), GEO=S9?K9GEO:K8GEO, SP=S9?K9:K8;
+  const SR=SERIES[o.series], S9=(o.series==='9000'), KNS=SR.kn, GEO=SR.GEO, SP=SR.SP;
+  let carNo=0; for(const k in SR.forms){const i=SR.forms[k].cars.indexOf(o.num); if(i>=0) carNo=10-i;}   // 号車(京王八王子方から)
   const cab=o.cabF||o.cabR, tail=o.cabR;          // シェルの向き(運転台が−x側なら180°回す)
   const g=new THREE.Group();
   const fine=[];
@@ -9978,16 +10349,17 @@ function makeCar(opt){
   const addFine=(geo,mat,parent)=>{const m=add(geo,mat,parent);fine.push(m);return m;};
   // シェル(v4 と同じく最後尾は Z 回り180°。Three.js では上(y)回り)
   const sh=new THREE.Group(); if(tail) sh.rotation.y=Math.PI; g.add(sh);
-  const bodyMat=S9?k9BodyMat(cab):k8BodyMat(cab);
+  const eSh=tail?o.hachi:-o.hachi, big=KNS&&o.series==='2000'&&carNo===5;                 // シェルの+x が新宿方なら+1/大型窓の車両
+  const bodyMat=SR.mat(cab,big?eSh:0); bodyMat.userData.k8.uni.uHx.value.set(eSh,big?1:0);
   const body=add(cab?GEO.shellCab:GEO.shell,bodyMat,sh);
   addFine(cab?GEO.detailCab:GEO.detail,TRIMMAT,sh);
-  const SK=S9?'9':'8';
+  const SK=SR.SK;
   // 頂点カラーの細部:側面の小物・前面のケース(シェルと一緒に回す)・幌(新宿方の妻。最後尾の運転台の側には無い)を1つの形に
   { const parts=[[GEO.sideFit,tail,0]];
     if(cab) parts.push([GEO.front.case,tail,0]);
     if(!o.cabR) parts.push([GEO.gang,false,-(SP.LEN/2+.25)]);
     addFine(k8Merge(SK+'|vc|'+(cab?'c':'m')+(tail?'t':'')+(o.cabR?'':'g'),parts),K8M.vc); }
-  addFine(cab?GEO.glassCab:GEO.glass,K8M.glass,sh);
+  addFine(cab?GEO.glassCab:big?(eSh>0?GEO.glassBig:GEO.glassBigR):GEO.glass,K8M.glass,sh);
   addFine(GEO.doorGlass,k8DoorGlassMat(bodyMat.userData.k8.uni),sh);
   // 車内:内装と乗客を1つの形に
   { const pp=cab?GEO.peopleCab:GEO.people, ci=o.crowd===null?-1:(o.crowd|0)%pp.length;
@@ -9995,15 +10367,23 @@ function makeCar(opt){
     addFine(k8Merge(SK+'|room|'+(cab?'c':'m')+ci,parts),K8M.room,sh); }
   addFine(cab?GEO.lightCab:GEO.light,K8M.cabinLight,sh);
   // 側面の表示器(どの車にもある。表示は点いている編成だけ)
-  { const f=(S9?K9_SIDEFIT:K8_SIDEFIT).SLED_FACE;            // 画像の縦横比=表示面(1m=640px)
+  if(KNS){ const f=SP.SLED; addFine(GEO.sideLed, o.sign?knSideLed(o.sign.kind,o.sign.dest,Math.round((f[1]-f[0])*640),Math.round((f[3]-f[2])*640)):K8M.ledOff, sh); }
+  else { const f=SR.fit.SLED_FACE;            // 画像の縦横比=表示面(1m=640px)
     addFine(GEO.sideLed, o.sign?k8SideLed(o.sign.kind,o.sign.dest,Math.round((f[1]-f[0])*640),Math.round((f[3]-f[2])*640)):K8M.ledOff, sh); }
   // 幕板の車番とロゴ。e_local=シェルの+xが新宿方なら+1
   {
     const eLocal=tail?o.hachi:-o.hachi;
     const xn=cab?6.0105:eLocal*6.0105;
     // 車番・ロゴ(側面の両端・運転台側・前面)は1両で1枚のシートに詰め、1つの Mesh で描く
-    const L=[[GEO.plate,xn,k8NumPlate(o.num)],[GEO.logo,-xn,k8Logo(256,72)]];
-    if(cab){
+    const L=KNS?[]:[[GEO.plate,xn,k8NumPlate(o.num)],[GEO.logo,-xn,k8Logo(256,72)]];
+    if(KNS){                                                // 5000・2000系:新宿方の端(先頭車は運転台側)に車号、反対の端に KEIO。号車の札は両端
+      const five=SK==='5', e=cab?1:eSh, px=(w,h)=>[Math.round(w*640),Math.round(h*640)], xa=five?6.01:big?5.575:5.72, xb=five?6.01:6.12, na=big?5.99:6.12;
+      L.push([GEO.plate,e*xa,five?knNum5(o.num,'#22337f',...px(.345,.110)):knNum2(o.num,'#1b2a6e',...px(.40,.12))],
+             [GEO.logo,-e*(five?6.01:5.80),k8Logo(...px(five?.42:.40,five?.107:.10))],[GEO.car,e*(five?6.01:na),knCarNo(SP,carNo)],[GEO.car,-e*(five?6.01:6.17),knCarNo(SP,carNo)]);
+      if(cab){ const F=GEO.front; L.push([GEO.cabLogo,8.0+(five?.08:-.045),k8Logo(384,96)],[F.num,0,five?knNum5(o.num,'#f2f2f0',384,Math.round(384*.11/.389)):knNum2(o.num,'#f4f4f2',302,105)]);
+        if(F.logo) L.push([F.logo,0,knLogoW(413,110)]); }
+    }
+    if(cab&&!KNS){
       const F=GEO.front;
       L.push([GEO.cabLogo,0,k8Logo(384,96)]);
       if(S9) L.push([F.num,0,k8FrontNum(o.num,Math.round((K9.FNUM[1]-K9.FNUM[0])*640),Math.round((K9.FNUM[3]-K9.FNUM[2])*640),true)],   // 字形のまま(引き伸ばさない)
@@ -10011,17 +10391,21 @@ function makeCar(opt){
       else L.push([F.num,0,k8FrontNum(o.num)],[F.logo,0,k8Logo(256,40)]);
     }
     const sm=k8Sheet(SK+(cab?'c':'m')+o.num,L.map(a=>a[2]));
-    addFine(k8SheetGeo(L,sm.userData.rect,SK+(cab?'c':'m')+xn),sm,sh);
+    addFine(k8SheetGeo(L,sm.userData.rect,SK+(cab?'c':'m')+(KNS?L.map(a=>a[1].toFixed(3)).join(','):xn)),sm,sh);
   }
   if(cab){                                                  // 前頭部(灯火・表示器・識別灯は 8000・9000 共通の並び。車番・ロゴは上のシート)
     const F=GEO.front;
     add(F.vc,K8M.vc,sh);                                    // 前面のケースは頂点カラーの細部にまとめた(上)
     addFine(F.hl,o.lights==='head'?M_HL:M_HL_OFF,sh);
-    addFine(F.tl,o.lights==='tail'?M_TL:M_TL_OFF,sh);
+    addFine(F.tl,o.lights==='tail'?M_TL:SK==='2'?M_HL_OFF:M_TL_OFF,sh);      // 2000系の尾灯は輪の形で、消えていると銀の輪に見える
     if(o.lights==='head') addFine(F.hlGlow,K8M.hlGlow,sh);
     if(o.lights==='tail') addFine(F.tlGlow,K8M.tlGlow,sh);
     const lit=o.sign&&o.lights==='head';                    // 表示は先頭車だけ点く
-    if(S9){                                                 // 9000系:行先=扉の上・種別=向かって左の窓の上部(写真)
+    if(KNS){                                                // 5000・2000系:種別(地の色に白)と行先が並ぶ1枚の表示器
+      const D=SP.LED, h=Math.round((D[4]-D[3])*640);
+      addFine(F.kind,lit?knLedBox(k8KindTxt(o.sign.kind),KN_KIND_BG[o.sign.kind]||'#d4056b',Math.round((D[1]-D[0])*640),h):K8M.ledOff,sh);
+      addFine(F.dest,lit?knLedBox(k8DestTxt(o.sign.dest),'#07080a',Math.round((D[2]-D[1])*640),h):K8M.ledOff,sh);
+    }else if(S9){                                                 // 9000系:行先=扉の上・種別=向かって左の窓の上部(写真)
       // 画像の縦横比は貼る面(K9.FDEST・FKIND・FNUM)と同じに(1m=640px)
       const px=(R)=>[Math.round((R[1]-R[0])*640),Math.round((R[3]-R[2])*640)];
       addFine(F.dest,lit?k8Led(k8DestTxt(o.sign.dest),'#ff8c14',...px(K9.FDEST)):K8M.ledOff,sh);
@@ -10038,9 +10422,9 @@ function makeCar(opt){
   const mid=[], addMid=(geo,mat,parent,near)=>{const m=add(geo,mat,parent);mid.push(m);carInstReg(m,g,near);return m;};
   addMid(o.motor?GEO.bogieM:GEO.bogieT,M_BOG,undefined,GEO.near[o.motor?0:1]);
   // 床下機器・冷房装置・パンタの台座の小物(京王八王子方へ 5.1m)を1つの形に(幌は頂点カラーの細部にまとめた)
-  { const parts=[[GEO.under,false,0],[GEO.ac,false,0]];
-    if(o.panto) parts.push([GEO.pantoBits,false,o.hachi*5.1]);
-    addMid(k8Merge(SK+'|mid|'+(o.panto?o.hachi:0),parts),K8M.vc); }
+  { const turn=SK!=='8'&&o.hachi>0, tail1=o.panto?[[GEO.pantoBits,false,o.hachi*5.1]]:[], k=(o.panto?o.hachi:0)+(turn?'r':'');   // CU711 は平らな蓋の側が京王八王子方(写真 5781)
+    addMid(k8Merge(SK+'|mid|'+k,[[GEO.under,false,0],[GEO.ac,turn,0],...tail1]),K8M.vc,undefined,
+      quietRand(()=>k8Merge(SK+'|midN|'+k,[[GEO.under,false,0],[GEO.acN,turn,0],...tail1]))); }
   // パンタグラフ:京王八王子方の台車の上(台座の中心が車両中心から 6.88m)、ひじも八王子方
   if(o.panto){
     const pg=new THREE.Group(); pg.position.x=o.hachi*SP.BOGIE_X; if(o.hachi<0) pg.rotation.y=Math.PI;
@@ -10068,9 +10452,9 @@ function setCarDoors(c,r,side){
 }
 // 編成の組み立てに使う:新宿方から n 両目(1始まり)の諸元
 function k8CarSpec(form,n){
-  const F=K8_FORMATIONS[form]||K9_FORMATIONS[form];
+  const ser=Object.keys(SERIES).find(k=>SERIES[k].forms[form]), F=SERIES[ser].forms[form];
   return {num:F.cars[n-1], panto:F.panto.indexOf(n)>=0, motor:F.motor.indexOf(n)>=0,
-          series:K9_FORMATIONS[form]?'9000':'8000'};
+          series:ser};
 }
 
 /* ---- 走行列車(7本。TRAIN_DEF)。各駅停車・急行・特急を自動運転で走らせる ----
@@ -10097,7 +10481,7 @@ const trains=[];
    8000系は新線新宿(都営線へは直通しない)。
    trains[0] は下りの各停、上りの最初(trains の並びで)は特急(検証と撮影が使う)。足す列車は後ろへ */
 const TRAIN_DEF=[[1,300,'各停','8714F','京王八王子'],[1,3000,'各停','9731F','京王八王子'],
-                 [1,-380,'急行','9733F','橋本'],[-1,5600,'特急','8713F','新宿'],
+                 [1,-380,'急行','5731F','橋本'],[-1,5600,'特急','2701F','新宿'],
                  [-1,7200,'各停','9735F','本八幡'],[-1,8000,'急行','9736F','本八幡'],
                  [-1,2900,'各停','8715F','新線新宿']];
 TRAIN_DEF.forEach(function(a){

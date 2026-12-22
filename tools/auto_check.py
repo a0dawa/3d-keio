@@ -185,12 +185,12 @@ def main():
                                        ('×%s' % m2.group(1) if m2 else '無い') + ('/×%s' % m3.group(2) if m3 else '/無い') + ('・開口' if m4 else '・開口なし') + ('・字間' if sp else '・字間なし'),
                                        '-', 'OK' if ok else 'NG'))
 
-    # 行先「新宿」は形式によらず「新  宿」(利用者指示)。表記の関数と、前面(8000系・9000系)・側面の3か所で通すこと
+    # 行先「新宿」は形式によらず「新  宿」(利用者指示)。表記の関数と、前面(8000・9000・5000と2000系)・側面(8000と9000系・5000と2000系)の5か所で通すこと
     fd = "d==='新宿'?'新  宿':d" in src
     uses = len(re.findall(r'k8DestTxt\((?:o\.sign\.)?dest\)', src))
-    ok = fd and uses == 3
+    ok = fd and uses == 5
     ng += 0 if ok else 1
-    print('%-18s %14s %14s %8s  %s' % ('行先「新  宿」', '表記・3か所', ('表記' if fd else '表記なし') + '・%dか所' % uses,
+    print('%-18s %14s %14s %8s  %s' % ('行先「新  宿」', '表記・5か所', ('表記' if fd else '表記なし') + '・%dか所' % uses,
                                        '-', 'OK' if ok else 'NG'))
 
     # クレジット:画面に PLATEAU・線路の位置の出典を出し、CREDITS.txt に PLATEAU・three.js・地理院のベクトルタイルの表記があること
