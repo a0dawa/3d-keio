@@ -71,7 +71,7 @@
     {"id":"cooler-arched-near","title":"冷房装置の写真の形(かまぼこ形・ファンの網・よろい戸。細かい形は近くだけ)","kind":"train","portable":"A","since":"a8a0253","date":"2026-12-22","detect":["acGeoOf(o,near)"],"verify":["④","⑭","⑲"],"doc":"冷房装置","note":"形は集中式の2種類。ほかの形式は写真から kind を足す"},
     {"id":"series-table","title":"車両の形式の登録簿 SERIES と新宿方の向き uHx(向きで決まる模様・柱・号車)","kind":"train","portable":"A","since":"a8a0253","date":"2026-12-22","detect":["const SERIES={","uHx"],"verify":["⑲","⑳"],"doc":"京王5000系・2000系"},
     {"id":"keio-5000-2000","title":"京王5000系・2000系(2代)の車両(丸く回り込む前面・斜めの帯・円の模様・大型窓)","kind":"train","portable":"B","since":"a8a0253","date":"2026-12-22","detect":["knFrontGeos","KN_FRAG_MAIN"],"verify":["⑲","⑳"],"doc":"京王5000系・2000系","note":"丸い前面の作り方(knNose・knSpan・面に沿う多角形 fill)は他社の車両にも使える。寸法は形式ごとの写真で"},
-    {"id":"keio-7000","title":"京王7000系の車両(平らな折妻・戸袋窓・ビードプレスの横筋・片側だけのスカートの角窓)","kind":"train","portable":"B","since":"@@","date":"2026-12-22","detect":["k7FrontGeos","K7_FRAG_MAIN"],"verify":["⑲","⑳"],"doc":"京王7000系","note":"戸袋窓のある車体・横筋の外板・平らな前面の手本。寸法は形式ごとの写真で"},
+    {"id":"keio-7000","title":"京王7000系の車両(平らな折妻・戸袋窓・ビードプレスの横筋・片側だけのスカートの角窓)","kind":"train","portable":"B","since":"4905c2f","date":"2026-12-22","detect":["k7FrontGeos","K7_FRAG_MAIN"],"verify":["⑲","⑳"],"doc":"京王7000系","note":"戸袋窓のある車体・横筋の外板・平らな前面の手本。寸法は形式ごとの写真で"},
     {"id":"keio-only-stations","title":"京王の駅の外装・車両の形式(8000・9000系)・笹塚の留置など","kind":"keio","portable":"C","since":"131e081","date":"2026-10-09","note":"移さない(取り込み先は自分の線区の資料から作る)"}
   ]
 }
