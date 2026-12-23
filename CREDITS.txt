@@ -197,6 +197,12 @@ Copyright (c) 2026 a0とnonkyuruの駅攻略
   測った値と測り方は reference/keio7000/measured_7000.md):RailFile.jp https://railfile.jp/keio/formation/2021/12/7721f.html ・
   https://railfile.jp/keio/formation/2020/12/7771f.html 、Wikimedia Commons「Keio-railway-7723F-20260228-154415.jpg」「Keio-Series7000-7724.jpg」、
   カナロコ https://www.kanaloco.jp/news/economy/article-1212164.html 、乗りものニュース https://trafficnews.jp/post/589805 。車両の意匠・ロゴは京王電鉄に帰属
+- 車内(2026-12):公表の座席の幅・人数・天井の高さは Wikipedia「京王5000系電車 (2代)」「京王7000系電車」「京王9000系電車」、乗りものニュース
+  https://trafficnews.jp/post/76601/2 ・https://trafficnews.jp/post/627755/2 、マイナビニュース https://news.mynavi.jp/article/20170723-a016/ 、
+  トラベル Watch https://www.watch.impress.co.jp/docs/news/2058489.html 、鉄道コム https://www.tetsudo.com/report/508/ 、鉄道チャンネル
+  https://tetsudo-ch.com/13014780.html 。色と形は Wikimedia Commons の写真「Keio-Series8000 Inside」「Keio Series9000-9741 Inside」「Inside of Keio 7000」
+  「Keio 5000 series-1」「Keio 5000 series interior 3 seat」と上の記事の写真を見て決めた(写真は同梱しない。reference/interior/README.md)。
+  画面・広告の絵は自前の模様(実在の広告は写していない)
 - ホームドアの意匠(2026-12):京王電鉄 ニュースリリース(2023年10月20日)
   https://www.keio.co.jp/news/update/news_release/news_release2023/nr20231020_platform.pdf ・同(2024年10月2日)
   https://www.keio.co.jp/news/update/news_release/news_release2024/pdf/nr20241002_door.pdf ・Impress Watch「京王、笹塚駅にホームドア設置」の写真

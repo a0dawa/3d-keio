@@ -5,7 +5,7 @@ module.exports = function (res, R, ok, px) {
   const mx = (c) => Math.max(...c), mn = (c) => Math.min(...c), sum = (c) => c[0] + c[1] + c[2];
   const IS = { red: (c) => c[0] > 150 && c[1] < 70 && c[2] > 40 && c[2] < 175, navy: (c) => c[2] > 70 && c[0] < 70 && c[1] < 80, steel: (c) => mx(c) - mn(c) < 18 && c[0] > 150 && c[0] < 215, cream: (c) => c[0] > 215 && c[1] > 200 && c[0] - c[2] > 30 && c[2] > 140,
     thru: (c) => sum(c) < 420, dark: (c) => sum(c) < 230, white: (c) => mn(c) > 215, roof: (c) => c[0] - c[2] > 8 && c[0] > 90 && c[0] < 160, grey: (c) => mn(c) > 170 && mx(c) < 235 && c[2] >= c[0], maroon: (c) => c[0] > 60 && c[1] < 40 && c[2] < 40 };
-  IS.inside = (c) => sum(c) < 420 || c[0] - c[1] > 10; IS.pocket = (c) => mx(c) - mn(c) < 18 && c[0] > 95 && c[0] < 170;      // 隙間=車内(向かいの壁の裏は薄い桃色)/戸袋窓の奥の戸(陰で暗い)
+  IS.inside = (c) => sum(c) < 420 || c[0] - c[1] > 10 || IS.white(c); IS.pocket = (c) => mx(c) - mn(c) < 18 && c[0] > 95 && c[0] < 170;      // 隙間=車内(向かいの壁の裏は薄い桃色・向かいの扉の裏は白。外板のステンレスは 215 以下)/戸袋窓の奥の戸(陰で暗い)
   const see = (name, get, list) => { let bad = null; for (const [a, b, k] of list) { const c = get(a, b); if (!IS[k](c) && !bad) bad = '(' + a.toFixed(2) + ',' + b.toFixed(2) + ') ' + k + ' でない ' + c.join(','); } ok(T(name), !bad, list.length + '点の色', bad || list.length + '点'); };
   const mid = (a) => (a[0] + a[1]) / 2, zr = mid(R.RED), zb = mid(R.BLUE);
   // 1列の画素で色の続く範囲[m](60px/m・150px/m の画素の数で)

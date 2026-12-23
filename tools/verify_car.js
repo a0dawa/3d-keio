@@ -352,7 +352,7 @@ const range = (pts, k) => { let lo = 1e9, hi = -1e9; for (const p of pts) { if (
   const local = (c, mat) => { const L = [];
     c.traverse((o) => { if (!o.isMesh || o.material !== mat) return;
       const chain = []; for (let q = o; q && q !== c; q = q.parent) chain.push(q);
-      const P = o.geometry.attributes.position.array;
+      const rl = c.userData.roomLod, P = (rl && rl.m === o ? rl.far : o.geometry).attributes.position.array;   // カメラの近くの車両は細かい車内(㉑が見る)に替わっているので、遠くの形で比べる
       for (let i = 0; i < P.length; i += 3) { let x = P[i], y = P[i + 1], z = P[i + 2];
         for (const n of chain) { if (n.rotation && Math.abs(n.rotation.y) > 1e-9) { x = -x; z = -z; } x += n.position.x; y += n.position.y; z += n.position.z; }
         L.push(key(x, y, z)); } });
