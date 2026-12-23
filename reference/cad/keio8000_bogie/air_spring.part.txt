@@ -1,0 +1,10 @@
+partdown 2
+part "空気ばね" {
+  material "Rubber" (density: 0.00115 g/mm3)
+  color "#5a5a5c"
+  made by mold
+  // ひだが1つ膨らんだ自由膜の形
+  sketch half on xz { half = path([0, 0], line([150, 0]), line([165, 40]), arc([240, 125], radius: 85, way: ccw), arc([190, 190], radius: 66, way: ccw), line([190, 215]), line([0, 215])) }
+  bellows = revolve(half, axis: y)
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

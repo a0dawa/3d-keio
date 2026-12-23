@@ -1,0 +1,18 @@
+partdown 2
+part "輪軸" {
+  material "Steel" (density: 0.00785 g/mm3)
+  color "#8f8b86"
+  made by forge
+  or made by machine
+
+  param tread: length = 430 in 400..430 "車輪の半径"
+  param rail: length = 718.5 "レールの中心"
+  // 踏面とフランジ、S字の板部、ハブ、車軸を1つの断面で
+  sketch half on yz {
+    left_wheel = polygon([[-rail - 62, 355], [-rail - 62, tread - 6], [-rail - 55, tread], [-rail + 50, tread], [-rail + 63, tread + 26], [-rail + 78, tread + 20], [-rail + 78, 355], [-rail + 22, 335], [-rail + 8, 170], [-rail + 88, 130], [-rail + 88, 80], [-rail - 55, 80], [-rail - 55, 130], [-rail - 18, 170], [-rail - 25, 335]], corner: [6, 2, 2, 10, 8, 8, 6, 30, 30, 6, 1, 1, 8, 30, 30])
+    axle = rect(1720, 90, center: [0, 45]) + rect(1950, 60, center: [0, 30])
+    outline = left_wheel + mirror(left_wheel, across: y) + axle
+  }
+  wheels = revolve(half, axis: x)
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

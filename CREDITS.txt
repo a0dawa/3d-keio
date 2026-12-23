@@ -103,6 +103,9 @@ Copyright (c) 2026 a0とnonkyuruの駅攻略
          駅ナンバリングの記号と番号(KO04〜KO13)は京王電鉄が公表している駅番号。記号の意匠(角丸の四角・枠の色)は推定。
          keio_elevated_3d.html の該当の箇所の注釈に「tokyo-platform〔MIT〕…を参考」と書いた。
 
+2d. CAD の部品(reference/cad・HTML の CAD_MESH)…… 京王8000系の台車。claude.ai の 3D Builds で新しく作った形(CC BY 4.0・本プロジェクトの制作物)。
+   寸法は Wikimedia Commons の写真から測った値と推定(写真は同梱していない)
+
 3. フォント …… 同梱していない。表示器・看板の文字は閲覧環境のゴシック体(IPAゴシック・Noto Sans JP・
    ヒラギノ角ゴ など、端末にあるもの)で描く。
    ※Blender 用モデル v4 の説明(reference/keio8000_v4/README.md)には Noto Sans CJK JP Bold の部分集合

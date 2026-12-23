@@ -1,0 +1,50 @@
+partdown 2
+part "軸箱と軸ばり" {
+  material "Cast steel" (density: 0.00785 g/mm3)
+  color "#866c54"
+  made by cast
+  or made by machine
+
+  param cap_d: length = 236 in 200..260 "蓋の直径"
+  param pivot_x: length = -700 in -760..-640 "ピボットまで"
+  param face: length = 995 in 980..1010 "軸箱の外面"
+
+  // 軸を原点に取った軸箱と軸ばり(1つの鋳物)
+  sketch body_plan on xz(face - 105) {
+    box_part = polygon([[-150, -115], [-105, -150], [105, -150], [150, -60], [140, 128], [-140, 128]], corner: [40, 30, 30, 50, 30, 30])
+    arm = polygon([[-100, 70], [pivot_x + 60, 62], [pivot_x + 60, -48], [-420, -62], [-100, -72]], corner: [1, 20, 20, 60, 1])
+    boss = circle(d: 150, center: [pivot_x, 10])
+    outline = round(box_part + arm + boss, 22)
+  }
+  body = extrude(body_plan, 105)
+  // 側ばりを受ける軸ばねの座
+  sketch seat_plan on xy(120) { seat = circle(d: 96, center: [0, -face + 52]) }
+  seat = extrude(seat_plan, 54)
+  // 軸ばりの肉ぬき
+  sketch pocket_plan on xz(face) { pocket = polygon([[-190, 38], [pivot_x + 130, 34], [pivot_x + 130, -20], [-420, -34], [-190, -42]], corner: 20) }
+  pocket = cut(pocket_plan, depth: 26)
+  // 車軸の端が入る穴
+  bore = hole(body.start, at: [0, 0, 0], d: 124, depth: 96)
+  // 丸い蓋:4つの耳とボルト
+  sketch cap_plan on xz(face) {
+    disc = circle(d: cap_d)
+    ears = repeat(circle(d: 58), at: grid(center: [0, 0], count: [2, 2], step: [178, 178]))
+    outline = round(disc + ears, 14)
+  }
+  cap = extrude(cap_plan, 34)
+  sketch ring_plan on xz(face + 34) { ring = circle(d: cap_d - 22) }
+  ring = extrude(ring_plan, 24, draft: 12 deg)
+  sketch dish_plan on xz(face + 58) { dish = circle(d: cap_d - 66) }
+  dish = cut(dish_plan, depth: 9)
+  sketch bolt_plan on xz(face + 34) { heads = repeat(ngon(6, across: 32), at: grid(center: [0, 0], count: [2, 2], step: [178, 178])) }
+  bolts = extrude(bolt_plan, 20)
+  // ピボットのゴムブッシュの穴
+  bush = hole(body.end, at: [pivot_x, 0, 10], d: 92, depth: 20)
+  // 下に通る棒の耳
+  sketch lug_plan on xz(face - 60) { lugs = rect(34, 74, center: [-122, -160], corner: 12) + rect(34, 74, center: [112, -160], corner: 12) }
+  lugs = extrude(lug_plan, 46)
+  bar = tube(along: [[-160, -face + 37, -172], [150, -face + 37, -172]], d: 24)
+  cap_soft = fillet(edges(ring.end, ring.sides), 7)
+  cap_edge = fillet(edges(cap.end, cap.sides, convex), 5)
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,11 @@
+partdown 2
+part "横ばり" {
+  material "Steel" (density: 0.00785 g/mm3)
+  color "#6f5b49"
+  made by weld
+  sketch pipe_plan on xz(-918) { pipes = circle(d: 168, center: [180, 505]) + circle(d: 168, center: [-180, 505]) }
+  pipes = extrude(pipe_plan, 1836)
+  sketch box_plan on xy(400) { box = rect(420, 520, corner: 30) }
+  box = extrude(box_plan, 190)
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

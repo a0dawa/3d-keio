@@ -1,0 +1,29 @@
+partdown 2
+part "軸箱の上の円筒" {
+  material "Cast steel" (density: 0.00785 g/mm3)
+  color "#8c6f55"
+  made by cast
+  or made by machine
+
+  param d: length = 176 in 150..190 "胴の直径"
+  // 線路方向の軸(x=0 が角フランジの面)。写真の茶色の円筒
+  sketch profile on xz {
+    half = polygon([[-190, 0], [-190, d / 2], [0, d / 2], [0, 62], [70, 58], [86, 44], [128, 44], [128, 30], [150, 30], [150, 0]], corner: [0.5, 16, 0.5, 0.5, 6, 6, 4, 0.5, 4, 0.5])
+  }
+  barrel = revolve(profile, axis: x)
+  sketch flange_plan on yz(-6) { plate = rect(190, 190, corner: 34) }
+  flange = extrude(flange_plan, 26)
+  sketch nut_plan on yz(20) { nuts = repeat(ngon(6, across: 28), at: grid(center: [0, 0], count: [2, 2], step: [146, 146])) }
+  nuts = extrude(nut_plan, 16)
+  // 側ばりへ止める鞍(ボルト3本)
+  sketch saddle_plan on xz { saddle = rect(150, 46, center: [-95, d / 2 + 8], corner: 8) }
+  saddle = extrude(saddle_plan, 64, both: true)
+  sketch saddle_bolt_plan on saddle.top { heads = repeat(ngon(6, across: 26), at: [[-148, 0], [-95, 0], [-42, 0]]) }
+  saddle_bolts = extrude(saddle_bolt_plan, 15)
+  // 二またと押し棒と目
+  sketch rod_plan on yz(140) { rod = circle(d: 34) }
+  rod = extrude(rod_plan, 150)
+  sketch eye_plan on xz { eye = round(circle(d: 74, center: [318, 0]) + rect(70, 34, center: [270, 0]), 8) - circle(d: 28, center: [318, 0]) }
+  eye = extrude(eye_plan, 40, both: true)
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

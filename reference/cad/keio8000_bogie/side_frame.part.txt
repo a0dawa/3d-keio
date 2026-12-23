@@ -1,0 +1,54 @@
+partdown 2
+part "側ばり" {
+  material "Steel" (density: 0.00785 g/mm3)
+  color "#7d6651"
+  made by weld
+  or made by cast
+
+  param half_base: length = 1100 in 1050..1150 "軸距の半分"
+  param face: length = 1048 in 1030..1060 "側ばりの外面"
+  param depth: length = 130 in 110..150 "側ばりの厚み"
+  let e = half_base
+
+  // 側面写真から読んだ縁:軸の上で高く、中央で低い
+  let edge_line = formula(g, is: polygon([[-e - 355, 605], [-e + 215, 605], [-560, 378], [560, 378], [e - 215, 605], [e + 355, 605], [e + 355, 772], [e - 225, 772], [430, 640], [-430, 640], [-e + 225, 772], [-e - 355, 772]], corner: [38, 130, 210, 210, 130, 38, 70, 260, 260, 260, 260, 70]))
+  sketch web_plan on xz(face - depth + 6) { outline = edge_line(0) }
+  web = extrude(web_plan, depth - 12)
+  // 上下の縁の張り出し(溶接した板の縁)
+  sketch rim_plan on xz(face - depth) { rim = edge_line(0) - offset(edge_line(0), -16) }
+  rim = extrude(rim_plan, depth + 12)
+  // 軸の上は、前に付く円筒のために薄くする
+  sketch relief_plan on xz(face + 40) { a = rect(600, 300, center: [e + 160, 690]) 
+    b = rect(600, 300, center: [-e - 160, 690]) }
+  relief = cut(relief_plan, depth: 98)
+  // 軸ばりが入る溝(内側の面から)
+  sketch slot_plan_in on xz(face - 40) { slots = rect(480, 330, center: [e - 550, 365], corner: 30) + rect(480, 330, center: [550 - e, 365], corner: 30) }
+  slots_in = cut(slot_plan_in, depth: depth - 10)
+  // 空気ばねの座
+  sketch seat_plan on xy(630) { pad = circle(d: 300, center: [0, -face + 65]) }
+  seat = extrude(seat_plan, 24)
+  // 軸ばりのピボットを受ける腕(写真の斜めの腕)
+  sketch cheek_plan on xz(face + 4) {
+    arm = polygon([[e - 760, 415], [e - 625, 415], [e - 640, 520], [e - 780, 672], [e - 915, 672], [e - 915, 630]], corner: [60, 60, 40, 30, 20, 20])
+    arms = arm + mirror(arm, across: y)
+  }
+  cheek = extrude(cheek_plan, 34)
+  sketch arm_rib_plan on xz(face + 38) {
+    r1 = stroke([[e - 700, 520], [e - 830, 650]], width: 26)
+    ribs = r1 + mirror(r1, across: y)
+  }
+  arm_rib = extrude(arm_rib_plan, 16)
+  // ピボットの軸の頭とナット
+  sketch pin_plan on xz(face + 38) { pins = mirror(circle(d: 74, center: [e - 700, 462]), across: y) + circle(d: 74, center: [e - 700, 462]) }
+  pins = extrude(pin_plan, 12)
+  sketch nut_plan on xz(face + 50) {
+    nuts = move(ngon(6, across: 46), by: [e - 700, 462]) + move(ngon(6, across: 46), by: [700 - e, 462]) }
+  nuts = extrude(nut_plan, 20)
+  // けん引装置の当て板
+  sketch pad_plan on xz(face - 6) { pad = rect(420, 170, center: [0, 508], corner: 24) }
+  pad = extrude(pad_plan, 30)
+  pad_bolts = hole(pad.end, at: grid(center: [0, 508], count: [2, 2], step: [340, 100]), d: 26, depth: 14)
+  soft = fillet(edges(pad.end, pad.sides), 8)
+  cheek_soft = fillet(edges(cheek.end, cheek.sides, convex), 6)
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

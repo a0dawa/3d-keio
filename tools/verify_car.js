@@ -162,21 +162,40 @@ const range = (pts, k) => { let lo = 1e9, hi = -1e9; for (const p of pts) { if (
      フランジは内側だけでレール面の下 0.02〜0.035m・踏面の幅がレールの中心をまたぐ・車体の幅の内・すり板の上面=トロリ線・ホーンは舟の下へ。
      法線が面の向き(巻き順)とそろうこと(逆だと面が抜けて細い線になった) */
   const want = (X.GAUGE + X.RAIL_W) / 2;
-  for (const [nm, G, i, wb] of [['8000 電動', X.K8GEO, 0, REF.WB_M], ['8000 付随', X.K8GEO, 1, REF.WB_T], ['9000 電動', X.K9GEO, 0, REF.WB_M], ['9000 付随', X.K9GEO, 1, REF.WB_T]]) {
+  for (const [nm, G, i, wb] of [['8000 電動', X.K8GEO, 0, REF.WB_M], ['8000 付随', X.K8GEO, 1, REF.WB_T], ['9000 電動', X.K9GEO, 0, REF.WB_M], ['9000 付随', X.K9GEO, 1, REF.WB_T], ['8000 電動・CAD', { near: X.K8GEO.cad }, 0, REF.WB_M], ['8000 付随・CAD', { near: X.K8GEO.cad }, 1, REF.WB_T]]) {
     const p = v4pts(G.near[i]); let bad = null;
     for (const bx of [-REF.BOGIE_X, REF.BOGIE_X]) for (const e of [-1, 1]) for (const s of [-1, 1]) {
       const ax = bx + e * wb / 2, w = p.filter((q) => q[1] * s > 0.55 && q[1] * s < want + 0.08 && Math.abs(Math.hypot(q[0] - ax, q[2] - REF.WHEEL_R) - REF.WHEEL_R) < 1e-3).map((q) => q[1] * s);
       if (w.length < 40 || Math.min(...w) > want - 0.03 || Math.max(...w) < want + 0.03) bad = bad || ('踏面 x' + ax.toFixed(2)); }
     const low = p.filter((q) => q[2] < -0.001), z0 = Math.min(...low.map((q) => q[2]));
     if (!low.length || low.some((q) => Math.abs(q[1]) > want - 0.04) || z0 < -0.035 || z0 > -0.02) bad = bad || ('フランジ ' + z0.toFixed(3));
-    const wd = Math.max(...p.map((q) => Math.abs(q[1]))); if (wd > 1.385) bad = bad || ('幅 ' + wd.toFixed(2));
+    const wd = p.reduce((m, q) => Math.max(m, Math.abs(q[1])), 0); if (wd > 1.385) bad = bad || ('幅 ' + wd.toFixed(2));
     ok('近くの台車(' + nm + ')', bad === null, '軸距' + wb + '・踏面 z0・フランジ −0.02〜−0.035・車体の幅の内', bad || '4軸8輪・フランジ ' + z0.toFixed(3) + '・半幅 ' + wd.toFixed(2));
   }
-  { let bad = 0, n = 0; for (const G of [X.K8GEO.near[0], X.K8GEO.near[1], X.K9GEO.near[0], X.K9GEO.near[1], X.K8GEO.panto.near.frame, X.K8GEO.panto.near.base]) {
+  { let bad = 0, n = 0; for (const G of [X.K8GEO.near[0], X.K8GEO.near[1], X.K9GEO.near[0], X.K9GEO.near[1], X.K8GEO.cad[0], X.K8GEO.cad[1], X.K8GEO.panto.near.frame, X.K8GEO.panto.near.base]) {
       const P = G.attributes.position.array, N = G.attributes.normal.array;
       for (let i = 0; i < P.length; i += 9) { const a = [P[i + 3] - P[i], P[i + 4] - P[i + 1], P[i + 5] - P[i + 2]], b = [P[i + 6] - P[i], P[i + 7] - P[i + 1], P[i + 8] - P[i + 2]];
         const d = (a[1] * b[2] - a[2] * b[1]) * N[i] + (a[2] * b[0] - a[0] * b[2]) * N[i + 1] + (a[0] * b[1] - a[1] * b[0]) * N[i + 2]; n++; if (d < -1e-9) bad++; } }
     ok('近くの形の面の向き', bad === 0 && n > 5000, '法線と巻き順が同じ', bad + '/' + n + '面が逆'); }
+  /* すぐ近く(26m)の台車は 3D Builds(CAD)で作った形(2026-12)。写真の実測(measured_v4.md「台車」)と、描いた三角形で:側ばりの上の縁は軸の上 0.775・
+     中央 0.64・軸ばりのピボットは軸の内 0.70(高さ 0.44〜0.47)・軸箱の蓋の中心は軸の高さ・4分の1ずつの鏡像が前後左右とも対称・法線の長さ 1・
+     車体の床下(z 1.0)より下・距離の段(26m の内だけ)。鏡像の片を逆に巻く・軸距を縮め忘れるなどを見つける */
+  for (const [i, wb] of [[0, REF.WB_M], [1, REF.WB_T]]) { const p = v4pts(X.K8GEO.cad[i]), N = X.K8GEO.cad[i].attributes.normal.array; let bad = null;
+    const bx = REF.BOGIE_X, side = p.filter((q) => Math.abs(q[1]) > .90 && Math.abs(q[0] - bx) < 1.62), top = (x, w, y0, y1) => side.reduce((m, q) => (Math.abs(q[0] - x) < w && Math.abs(q[1]) > y0 && Math.abs(q[1]) < y1 ? Math.max(m, q[2]) : m), -1);
+    for (const e of [-1, 1]) { const ax = bx + e * wb / 2, cap = side.filter((q) => Math.abs(q[1]) > 1.045 && Math.abs(q[1]) < 1.056 && Math.hypot(q[0] - ax, q[2] - .43) < .13);
+      const c = cap.reduce((a, q) => [Math.min(a[0], q[0]), Math.max(a[1], q[0]), Math.min(a[2], q[2]), Math.max(a[3], q[2])], [9, -9, 9, -9]);
+      if (cap.length < 40 || Math.abs((c[0] + c[1]) / 2 - ax) > .004 || Math.abs((c[2] + c[3]) / 2 - .43) > .004) bad = bad || '軸箱の蓋 ' + c.map((v) => v.toFixed(3)).join(',');
+      const pv = side.filter((q) => Math.abs(q[1]) > 1.115 && Math.hypot(q[0] - (ax - e * .70), q[2] - .455) < .05); if (pv.length < 20) bad = bad || 'ピボット x' + (ax - e * .7).toFixed(2);
+      const t = top(ax + e * .28, .1, .91, 1.0); if (Math.abs(t - .775) > .012) bad = bad || '側ばり(軸の上) ' + t.toFixed(3); }
+    const rail = side.filter((q) => Math.abs(q[0] - bx) < .44 && Math.abs(q[1]) > 1.0 && Math.abs(q[1]) < 1.0541 && Math.abs(q[2] - .64) < .003).length; if (rail < 4) bad = bad || '側ばり(中央)の上の縁 0.64 が無い';
+    const key = (x, y, z) => Math.round(x * 500) + ',' + Math.round(y * 500) + ',' + Math.round(z * 500), S = new Set(), sm = side.filter((q) => Math.abs(q[0] - bx) > .02 && !(Math.hypot(q[0] - bx + .55, Math.abs(q[1]) - 1.078) < .02) && !(Math.abs(q[2] - .925) < .06));
+    for (const q of side) for (const a of [-.0008, .0008]) for (const b of [-.0008, .0008]) for (const c of [-.0008, .0008]) S.add(key(q[0] - bx + a, q[1] + b, q[2] + c));
+    const un = sm.filter((q) => !S.has(key(bx - q[0], q[1], q[2])) || !S.has(key(q[0] - bx, -q[1], q[2]))).length; if (un) bad = bad || '左右前後が対称でない点 ' + un;
+    let nb = 0; for (let k = 0; k < N.length; k += 3) if (!(Math.abs(Math.hypot(N[k], N[k + 1], N[k + 2]) - 1) < .02)) nb++; if (nb) bad = bad || '法線の長さ ' + nb;
+    const zt = side.reduce((m, q) => Math.max(m, q[2]), 0); if (zt > 1.0) bad = bad || '床に当たる ' + zt.toFixed(3);
+    const n = p.length / 3; if (n < 20000 || n > 45000) bad = bad || '三角形 ' + n;
+    ok('CAD の台車(' + (i ? '付随' : '電動') + ')⇄ 写真の実測', bad === null, '側ばり 0.775/0.64・ピボット 軸の内 0.70・蓋の中心=軸・前後左右の鏡像・法線', bad || '三角形 ' + n); }
+  { const src = require('fs').readFileSync(process.argv[2] || 'keio_elevated_3d.html', 'utf8'); ok('CAD の台車はすぐ近くだけ', X.K8GEO.near.every((g, i) => g.userData.cad === X.K8GEO.cad[i]) && +(/CAD_NEAR=(\d+)/.exec(src) || [])[1] <= 30, '30m の内の車両だけ', 'CAD_NEAR ' + (/CAD_NEAR=(\d+)/.exec(src) || [])[1]); }
   for (const [nm, G] of [['8000', X.K8GEO], ['9000', X.K9GEO]]) {
     const top = range(v4pts(G.panto.near.shoe), 2)[1], f = v4pts(G.panto.near.frame), tip = f.filter((q) => Math.abs(q[1]) > 0.75), lo = Math.min(...tip.map((q) => q[2]));
     ok('近くのパンタ(' + nm + ')', near(top, X.WIRE_TRO, 0.005) && tip.length > 20 && lo > X.WIRE_TRO - 0.45 && lo < X.WIRE_TRO - 0.2, 'すり板 ' + X.WIRE_TRO + '・ホーンの先は 0.2〜0.45m 下', top.toFixed(3) + '・' + (X.WIRE_TRO - lo).toFixed(2) + 'm 下');
