@@ -77,7 +77,7 @@
     {"id":"river-cut","title":"川を掘り込む(水部の外周の護岸・川床の近くの水面・地表はシェーダで抜く・線路の橋桁と橋台)","kind":"city","portable":"A","since":"595bac7","date":"2026-12-23","detect":["riverPatch","RIVER"],"verify":["⑦"],"doc":"利用者指示(その6)","note":"PLATEAU の水部がある川なら範囲 RIV.S0〜S1 と深さ RIV.H を変えるだけ。欠けた所の埋め方も入っている"},
     {"id":"night-town","title":"夜の駅前(部屋ごとの色と時間で替わる窓・袖看板・店先の光・街灯の光だまり)","kind":"city","portable":"A","since":"595bac7","date":"2026-12-23","detect":["bldRoomLit","SHOP_SG","LAMP_POOL"],"verify":["⑦","⑨","⑰"],"doc":"利用者指示(その6)","note":"外装のシェーダと検証側の式を必ず両方直す"},
     {"id":"tree-leaves","title":"葉の茂る木(近くは抜き絵の葉の房と枝・遠くは塊の葉むらと輪郭のほつれ)","kind":"city","portable":"A","since":"595bac7","date":"2026-12-23","detect":["leafGeo","TREE_LEAF"],"verify":["⑦"],"doc":"利用者指示(その6)","note":"45m の内だけ。塊の面の裏返りの直しも含む"},
-    {"id":"cad-parts","title":"CAD(3D Builds)で作った車両の部品を軽い網にして近くだけ描く(台車)","kind":"train","portable":"B","since":"@@","date":"2026-12-23","detect":["CAD_MESH","CAD_NEAR"],"files":["tools/cad_bake.py"],"verify":["④"],"doc":"利用者指示(その7)","note":"仕組みはそのまま使える。部品は形式ごとに作る"},
+    {"id":"cad-parts","title":"CAD(3D Builds)で作った車両の部品を軽い網にして近くだけ描く(台車)","kind":"train","portable":"B","since":"1cbc9e7","date":"2026-12-23","detect":["CAD_MESH","CAD_NEAR"],"files":["tools/cad_bake.py"],"verify":["④"],"doc":"利用者指示(その7)","note":"仕組みはそのまま使える。部品は形式ごとに作る"},
     {"id":"keio-only-stations","title":"京王の駅の外装・車両の形式(8000・9000系)・笹塚の留置など","kind":"keio","portable":"C","since":"131e081","date":"2026-10-09","note":"移さない(取り込み先は自分の線区の資料から作る)"}
   ]
 }
