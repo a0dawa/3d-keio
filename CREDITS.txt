@@ -203,6 +203,11 @@ Copyright (c) 2026 a0とnonkyuruの駅攻略
   https://tetsudo-ch.com/13014780.html 。色と形は Wikimedia Commons の写真「Keio-Series8000 Inside」「Keio Series9000-9741 Inside」「Inside of Keio 7000」
   「Keio 5000 series-1」「Keio 5000 series interior 3 seat」と上の記事の写真を見て決めた(写真は同梱しない。reference/interior/README.md)。
   画面・広告の絵は自前の模様(実在の広告は写していない)
+- 井の頭線 明大前・世田谷線 下高井戸の駅(2026-12):構内の様子(改札とホームの関係・段差・上屋)は乗りものニュース https://trafficnews.jp/post/596513 ・
+  https://trafficnews.jp/post/121662 、鉄道チャンネル https://tetsudo-ch.com/13014030.html 、東急電鉄の駅の案内
+  https://www.tokyu.co.jp/railway/station/info/Pid=95.html 、らくらくおでかけネット https://www.ecomo-rakuraku.jp/ja/station/下高井戸/ を読んで
+  決めた推定(図と写真は同梱しない)。仙川の護岸の高さ 4.5m は推定(この橋の
+  断面の資料は見つからなかった。東京都建設局 https://www.kensetsu.metro.tokyo.lg.jp/documents/d/kensetsu/shiryo は野川との合流点に近い鎌田橋の計画で、値は使っていない)。看板の字は業種の一般名で、実在の店名・商標は使っていない。葉の絵は読み込み時に描く(画像は持たない)
 - ホームドアの意匠(2026-12):京王電鉄 ニュースリリース(2023年10月20日)
   https://www.keio.co.jp/news/update/news_release/news_release2023/nr20231020_platform.pdf ・同(2024年10月2日)
   https://www.keio.co.jp/news/update/news_release/news_release2024/pdf/nr20241002_door.pdf ・Impress Watch「京王、笹塚駅にホームドア設置」の写真

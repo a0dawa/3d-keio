@@ -13,7 +13,7 @@ const X = require('./stub_three')(path,
   'bldFacadeAt:(typeof bldFacadeAt!=="undefined"?bldFacadeAt:null),BLD_WIN_SRC:(typeof bldWinPatch!=="undefined"?bldWinPatch.toString():""),BLD_WIN:BLD_WIN,FS_G0:FS_G0,ATT_NEAR:ATT_NEAR,attBoxes:(typeof attBoxes!=="undefined"?attBoxes:null),cityLod:cityLod,LOD_STRUCT:LOD_STRUCT,CITY:CITY,deckHalf:deckHalf,cutHalf:cutHalf,DOM:DOM,INO:INO,SETA:SETA,XR:XR,K8:K8,' +
   'KAN7_X:KAN7_X,NAKANO_X:NAKANO_X,HOSHA23_X:HOSHA23_X,KYU_INOKA_X:KYU_INOKA_X,H154_X:H154_X,H128_X:H128_X,' +
   'H133_X:H133_X,H215_X:H215_X,KANPACHI_X:KANPACHI_X,H216_X:H216_X,H217_X:H217_X,' +
-  'JOSUI_X:JOSUI_X,BRIDGE:BRIDGE,XINGS:XINGS,WADA_S:WADA_S,WADA_OFF:WADA_OFF,' +
+  'JOSUI_X:JOSUI_X,BRIDGE:BRIDGE,floorY:floorY,RIV_U:RIV_U,roadHit:roadHit,XINGS:XINGS,WADA_S:WADA_S,WADA_OFF:WADA_OFF,' +
   'PLAZA_S:PLAZA_S,PLAZA_OFF:PLAZA_OFF,SUBK:SUBK,SUBC:SUBC,' +
   'stepXRail:stepXRail,inoTrains:inoTrains,setaTrain:setaTrain,LAT0:LAT0,MLAT:MLAT,RAW:RAW,' +
   'SETA_CARS:SETA_CARS,' +
@@ -598,7 +598,7 @@ if (LAND) {
   for (const q of WL) for (const s of [q.s0, q.s1]) for (const o of [q.o0, q.o1]) { const f = X.frame(s, o); bx0 = Math.min(bx0, f.x); bx1 = Math.max(bx1, f.x); bz0 = Math.min(bz0, f.z); bz1 = Math.max(bz1, f.z); }
   let bF = null, nF = 0, nB = 0;
   X.scene.traverse((o) => {
-    if (!o.isMesh || !o.userData || !o.userData.flat || o === X.groundMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    if (!o.isMesh || !o.userData || !o.userData.flat || o === X.groundMesh || /^(仙川の水面|護岸の柵|店先の光|街灯の光だまり)$/.test(o.name) || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
     const A = o.geometry.attributes.position.array, J = o.geometry.index ? o.geometry.index.array : null, n = J ? J.length : A.length / 3;
     for (let i = 0; i < n; i += 3) {
       const v = [0, 1, 2].map((k) => (J ? J[i + k] : i + k) * 3), x = (A[v[0]] + A[v[1]] + A[v[2]]) / 3, z = (A[v[0] + 2] + A[v[1] + 2] + A[v[2] + 2]) / 3;
@@ -968,6 +968,16 @@ let L2_ALL = null, P0_ALL = null;          // 4c で読んだ LOD2 の面(建物
         }
       }
     }
+    // 袖看板と店先の光(2026-12):店の壁の脇・ほかの建物の外・道路の上なら下端 4.5m(ほかは 3m)以上・線路の構造物から離れる
+    { let nS = 0, nR = 0, nP = 0, bS = null; const G2 = new Map(); for (const e of X.CITY.buildings) { if (!e.poly) continue; const xs = e.poly.map((q) => q[0]), zs = e.poly.map((q) => q[1]), b = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)]; for (let i = Math.floor(b[0] / 20); i <= Math.floor(b[1] / 20); i++) for (let j = Math.floor(b[2] / 20); j <= Math.floor(b[3] / 20); j++) { const k = i + ',' + j; if (!G2.has(k)) G2.set(k, []); G2.get(k).push(e); } }
+      const near = (x, z) => G2.get(Math.floor(x / 20) + ',' + Math.floor(z / 20)) || [];
+      for (const C of X.CITY_LODS) for (const r of C.sg || []) { if (r[9] === 2) { nP++; continue; } if (r[9] === 1) { nR++; continue; } nS++; if (bS) continue;
+        const at = '(' + r[0].toFixed(0) + ',' + r[2].toFixed(0) + ')', yb = r[1] - r[6] / 2 - X.terH(r[0], r[2]), out = [r[0] + r[3] * .38, r[2] + r[4] * .38], own = [r[0] - r[3] * .9, r[2] - r[4] * .9];
+        if (yb < (X.roadHit(r[0], r[2], 0) ? 4.45 : 2.95)) bS = '下端 ' + yb.toFixed(1) + 'm ' + at;
+        else if (near(out[0], out[1]).some((e) => polyDist(e.poly, out[0], out[1]) < 0)) bS = '建物の中 ' + at;
+        else if (!near(own[0], own[1]).some((e) => polyDist(e.poly, own[0], own[1]) < .05 && (e.use === 2 || e.use === 5))) bS = '店の壁の脇でない ' + at;
+        else { const q = X.prjXY(r[0], r[2]); if (q.s < X.DECK_END && Math.abs(q.off) < X.deckHalf(q.s, q.off > 0 ? 1 : -1) + .5) bS = '線路の桁に近い ' + at; } }
+      ok('袖看板と店先の光', bS === null && nS > 200 && nR > 10 && nP > 200, '店の壁の脇・ほかの建物の外・下端は道路の上 4.5m/ほか 3m(地表から)', bS || '袖看板 ' + nS + '・屋上の看板 ' + nR + '・店先の光 ' + nP); }
     ok('付属物(バルコニー・室外機・雨どい)', nA > 2000 && nBal > 100 && bA === null && bW === null, '足跡の外 ' + REF_F.ATT_OUT + 'm 以内・ほかの建物と道路に入らない・印の壁に床',
       bA || bW || nA + '個(' + [...kinds.entries()].map(([k, c]) => k + c).join('・') + ')');
     // 付属物の形は近くだけ:升(ATT_CELL)ごとに、升の外接球の縁から ATT_NEAR の内で描き、遠くでは描かない。升の外接球は記録を包む。
@@ -1027,10 +1037,17 @@ let L2_ALL = null, P0_ALL = null;          // 4c で読んだ LOD2 の面(建物
     if (trunk) { bad = '幹の色 ' + trunk; break; }
   }
   ok('木の形(近く・遠く・樹冠)', bad === null && n > 0, '近くは遠くの2倍以上・樹冠は半径2.3m 内・幹は茶', bad || n + 'まとまり');
+  // すぐ近く(45m)の葉の茂り(2026-12):葉の房 100枚以上・抜き絵・樹冠の半径・幹の色・面の向き(近く/遠くの塊も表が外)
+  { const LM = X.CITY.treeLeaf; let b = LM ? null : '葉の形が無い';
+    if (LM) { const g = LM.geometry, P = g.attributes.position.array, T = g.attributes.aTint.array, C = g.attributes.color.array, U = g.attributes.uv.array; let r = 0, q = 0; for (let i = 0; i < T.length; i++) { if (T[i] > .5) r = Math.max(r, Math.hypot(P[i * 3], P[i * 3 + 2])); else if (C[i * 3] > .3 || C[i * 3] < C[i * 3 + 2]) b = '幹の色'; if (U[i * 2] > .9 && U[i * 2 + 1] > .9 && T[i] > .5 && i % 1 === 0) q++; }
+      if (r > 2.3) b = '樹冠の半径 ' + r.toFixed(2); if (q < 100 * 1) b = b || '葉の房 ' + q + '枚'; if (!(LM.material.alphaTest > .2) || !LM.material.map) b = b || '抜き絵でない'; if (!LM.customDepthMaterial) b = b || '影が抜き絵でない'; }
+    for (const g of [NM.geometry, [...TC.values()][0].m.geometry]) { const P = g.attributes.position.array, N = g.attributes.normal.array, I = g.index.array; let w = 0; for (let i = 0; i < I.length; i += 3) { const a = I[i] * 3, c = I[i + 1] * 3, d = I[i + 2] * 3, u = [0, 1, 2].map((k) => P[c + k] - P[a + k]), v = [0, 1, 2].map((k) => P[d + k] - P[a + k]); if ((u[1] * v[2] - u[2] * v[1]) * N[a] + (u[2] * v[0] - u[0] * v[2]) * N[a + 1] + (u[0] * v[1] - u[1] * v[0]) * N[a + 2] <= 0) w++; } if (w) b = b || '裏返った面 ' + w; }
+    ok('木の葉の茂り', b === null, '葉の房 100枚以上の抜き絵(影も)・樹冠は半径2.3m 内・幹は茶・塊の面は表が外', b || '三角形 ' + LM.geometry.index.array.length / 3); }
   // 木ごとの近く/遠く
   { let bad2 = null, want = 0; const R = 150 * X.LOD_STRUCT, Tr = X.CITY.trees, t0 = Tr[Math.floor(Tr.length / 2)];
     X.camera.position.set(t0.x + 3, t0.y + 2, t0.z + 3); X.CITY.treeLod();
-    const nearP = new Set(); for (let i = 0; i < NM.count; i++) { const q = NM.mats[i]; if (q) nearP.add(q.p.x.toFixed(2) + ',' + q.p.z.toFixed(2)); }
+    const nearP = new Set(), LM = X.CITY.treeLeaf; let farLeaf = 0; for (let i = 0; i < LM.count; i++) { const q = LM.mats[i]; nearP.add(q.p.x.toFixed(2) + ',' + q.p.z.toFixed(2)); if (Math.hypot(q.p.x - X.camera.position.x, q.p.y - X.camera.position.y, q.p.z - X.camera.position.z) > 45 * X.LOD_STRUCT) farLeaf++; }
+    for (let i = 0; i < NM.count; i++) { const q = NM.mats[i]; if (q) nearP.add(q.p.x.toFixed(2) + ',' + q.p.z.toFixed(2)); }
     for (const t of Tr) { const d = Math.hypot(t.x - X.camera.position.x, t.y - X.camera.position.y, t.z - X.camera.position.z), inN = d < R, c = TC.get(t.ci), q = c.m.mats[t.j];
       if (inN) want++;
       if (bad2) continue;
@@ -1038,7 +1055,8 @@ let L2_ALL = null, P0_ALL = null;          // 4c で読んだ LOD2 の面(建物
       else if (inN && !(q.s && q.s.x === 0)) bad2 = '近い木 (' + t.x.toFixed(1) + ',' + t.z.toFixed(1) + ') が遠くの形にも残る';
       else if (!inN && !(q.s && q.s.x > 0)) bad2 = '遠い木 (' + t.x.toFixed(1) + ',' + t.z.toFixed(1) + ') が遠くの形で大きさ 0';
       else if (inN !== nearP.has(t.x.toFixed(2) + ',' + t.z.toFixed(2))) bad2 = '木 (' + t.x.toFixed(1) + ',' + t.z.toFixed(1) + ') の近くの形 ' + (inN ? '無し' : '有り'); }
-    if (!bad2 && NM.count !== want) bad2 = '近くの形 ' + NM.count + '本・検証側 ' + want + '本';
+    if (!bad2 && (farLeaf || !(LM.count > 0))) bad2 = '葉の茂り ' + LM.count + '本(45m より遠い ' + farLeaf + ')';
+    if (!bad2 && NM.count + LM.count !== want) bad2 = '近くの形 ' + (NM.count + LM.count) + '本・検証側 ' + want + '本';
     X.camera.position.set(0, 0, 0);
     ok('木の近く/遠く(木ごと)', bad2 === null && want > 5, 'カメラから ' + R.toFixed(0) + 'm 以内の木だけ近くの形・その木は遠くの形で大きさ 0', bad2 || '近く ' + want + '本'); }
 }
@@ -1403,6 +1421,7 @@ if (TER_ON) {
       const raw = dem(x, z) - gsAt(q.s); if (Number.isNaN(raw)) continue; n++; const d = X.terH(x, z) - raw; sum += X.terH(x, z); if (Math.abs(d) <= tol) nOk++; else if (Math.abs(d) > worst) { worst = Math.abs(d); wp = '(' + x.toFixed(0) + ',' + z.toFixed(0) + ')'; } } }
     ok('川の凹み(京王線の帯の中)', n >= 5 && nOk >= n * 0.9 && sum / n < -0.3, '帯の中(|off|≤' + (TR.AS + 10) + 'm)の水面の中の地表が検証側の DEM−線路の地盤に ±0.5m(穴の 40m 内は ±1m)・90% 以上・平均は −0.3m より低い(平らな 0 でない)',
       n + '点・±0.5m 内 ' + nOk + '・平均 ' + (n ? (sum / n).toFixed(2) : '-') + 'm' + (worst ? '・最大の差 ' + worst.toFixed(2) + 'm ' + wp : '')); }
+  require('./verify_river')(X, ok, WATER, polyDist, prj);   // 仙川の護岸・水面・橋(2026-12)
   // (b) 地表の網
   { const ga = X.groundMesh.geometry.attributes.position.array, gi = X.groundMesh.geometry.index.array;
     let bad = null, nT = 0;
@@ -1414,7 +1433,7 @@ if (TER_ON) {
   // (c) 敷いた面
   { let bad = null, nV = 0, nO = 0; const OK = (d) => TR.OFFS.some((o) => Math.abs(d - o) < 0.002);
     X.scene.traverse((o) => {
-      if (bad || !o.isMesh || !o.userData || !o.userData.flat || o === X.groundMesh || o.name === '歩道' || o.name === '駅前広場' || o.material === X.MAT_FENCE || !o.geometry || !o.geometry.index) return;   // 駅前広場(計画)は 4h
+      if (bad || !o.isMesh || !o.userData || !o.userData.flat || o === X.groundMesh || /^(仙川の水面|護岸の柵|店先の光|街灯の光だまり)$/.test(o.name) || o.name === '歩道' || o.name === '駅前広場' || o.material === X.MAT_FENCE || !o.geometry || !o.geometry.index) return;   // 駅前広場(計画)は 4h
       const P = o.geometry.attributes.position.array, I = o.geometry.index.array;
       for (let k = 0; k < P.length && !bad; k += 3) { const t = tH(P[k], P[k + 2]); if (Math.abs(t) < 1e-6) continue; nV++;
         if (!OK(P[k + 1] - t)) bad = (o.name || '面') + ' の頂点 (' + P[k].toFixed(0) + ',' + P[k + 2].toFixed(0) + ') 地表+' + (P[k + 1] - t).toFixed(3) + 'm'; else nO++; }
@@ -1459,7 +1478,7 @@ if (TER_ON) {
     for (const t of X.CITY.trees) { nT++; const want = Math.min(tH(t.x, t.z), tH(t.x + 0.3, t.z), tH(t.x - 0.3, t.z), tH(t.x, t.z + 0.3), tH(t.x, t.z - 0.3)); if (Math.abs(want) > 0.5) nTU++;
       if (!(Math.abs((t.y === undefined ? 0 : t.y) - want) <= 0.005) && !bad) bad = '木 (' + t.x.toFixed(0) + ',' + t.z.toFixed(0) + ') 根元 ' + (t.y === undefined ? '無し' : t.y.toFixed(2)) + ' ≠ ' + want.toFixed(2); }
     const yAt = new Map(X.CITY.trees.map((t) => [t.x + ',' + t.z, t.y]));
-    for (const m of [...[...X.CITY.treeChunks.values()].map((c) => c.m), X.CITY.treeNear]) if (!bad) m.mats.forEach((q) => { if (bad || !q) return; const y = yAt.get(q.p.x + ',' + q.p.z); if (y === undefined || Math.abs(q.p.y - y) > 1e-6) bad = '木の形の高さ ' + q.p.y.toFixed(2) + ' ≠ 根元 ' + (y === undefined ? '無し' : y.toFixed(2)); });
+    for (const m of [...[...X.CITY.treeChunks.values()].map((c) => c.m), X.CITY.treeNear, X.CITY.treeLeaf]) if (!bad) m.mats.forEach((q) => { if (bad || !q) return; const y = yAt.get(q.p.x + ',' + q.p.z); if (y === undefined || Math.abs(q.p.y - y) > 1e-6) bad = '木の形の高さ ' + q.p.y.toFixed(2) + ' ≠ 根元 ' + (y === undefined ? '無し' : y.toFixed(2)); });
     ok('木は地表に立つ', bad === null && nTU > 300, '根元=幹の中心と 0.3m 外の4点の地表の最も低い所・起伏の上の木 300本以上', bad || nT + '本(起伏 0.5m 超の上 ' + nTU + '本)'); }
   { let bad = null, nG = 0, nGU = 0;
     const head = X.NIGHT.group.children.find((m) => m.isMesh && m.mats && m.mats.length === X.NIGHT.stat.lamp && m.geometry && m.geometry.type === 'Sph');
@@ -1696,8 +1715,8 @@ else {
     const kind = (o) => { const m = o.material, ud = (m && m.userData) || {};   // [名前, 種類, シェーダの呼び出し]
       if (o === X.groundMesh) return ['地表の網', 'all', 'orthoMix(diffuseColor.rgb,vOrW,1.,1.)'];
       if (ud.bldWin) return ud.bldWinPhoto ? ['PLATEAU の写真の面', 'photo', null] : ['建物', 'roof', 'orthoMix(diffuseColor.rgb,vBW,smoothstep(.5,.7,vBN.y),0.)'];
-      if (!o.userData || !o.userData.flat || m === X.MAT_FENCE) return null;
-      if (o.name === '水面' || m === X.MAT.roadPlan) return [o.name || '計画の放射23号線', 'none', null];
+      if (!o.userData || !o.userData.flat || m === X.MAT_FENCE || /^(店先の光|街灯の光だまり)$/.test(o.name)) return null;
+      if (o.name === '水面' || o.name === '仙川の水面' || m === X.MAT.roadPlan) return [o.name || '計画の放射23号線', 'none', null];
       if (o.name === '歩道' || m === X.MAT_JOSUI) return [o.name || '玉川上水', 'top', 'orthoMix(diffuseColor.rgb,vOrW,smoothstep(.5,.7,vOrN.y),0.)'];
       return ['地表に敷いた面', 'all', 'orthoMix(diffuseColor.rgb,vOrW,1.,0.)']; };
     X.scene.traverse((o) => {

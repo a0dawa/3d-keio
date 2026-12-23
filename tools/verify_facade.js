@@ -82,7 +82,11 @@ function findChromium() {
     const sc = new THREE.Scene();
     const st = { n: 0, ok: 0, nl: 0, okl: 0, kinds: {}, bad: [], noFac: 0, panels: 0 };
     const twinAt = (o, u, yr) => bldFacadeAt(Object.assign({}, o, { u: u, yr: yr }));
-    const litOf = (r) => r.k === 1 && r.cell && bh(r.cell[0] + 307 * r.cell[1], 34) > 0.42;
+    // 灯る部屋:時間(uWinT)で替わる。検証側の式:2割の部屋は 15秒ごとの刻みで 12刻みのうち 7刻み灯り、ほかは 58% が灯ったまま
+    const roomLit = (cn, t) => { if (bh(cn, 37) >= 0.2) return bh(cn, 34) > 0.42; return (Math.floor(t / 15) + Math.floor(bh(cn, 38) * 12 + 1e-3)) % 12 <= 6; };
+    let WT = 0; const rooms = new Set(), changed = new Set();
+    const litOf = (r) => { if (r.k !== 1 || !r.cell) return false; const cn = r.cell[0] + 307 * r.cell[1]; if (!rooms.has(cn)) { rooms.add(cn); let c = 0; for (let t = 0; t < 180; t += 15) { if (roomLit(cn, t) !== roomLit(cn, 0)) c = 1; if (bldRoomLit(cn, t) !== roomLit(cn, t)) st.twin = (st.twin || 0) + 1; } if (c) changed.add(cn); st.rooms = rooms.size; st.changed = changed.size; } return roomLit(cn, WT); };
+    const nextT = () => { WT = (WT + 47) % 3600; BLD_WIN_U.uWinT.value = WT; };
     // 描いて読む:壁の面に正対する正射影(右=u が増える向き)。中心から外へ 50m
     const shoot = (obj, o, n, cx, cy, L, H) => {
       const W = Math.round(L * R.PXM), Hp = Math.round(H * R.PXM);
@@ -122,7 +126,7 @@ function findChromium() {
       g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3)); g.setAttribute('aBld', new THREE.Float32BufferAttribute(AB, 4));
       g.setAttribute('aWal', new THREE.Float32BufferAttribute(AW, 4)); g.setIndex([0, 1, 2, 0, 2, 3]);
       const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.material.side = THREE.DoubleSide;
-      BLD_WIN_U.uBwDbg.value = 1; BLD_WIN_U.uAttD.value = far ? 0 : 1e9;
+      nextT(); BLD_WIN_U.uBwDbg.value = 1; BLD_WIN_U.uAttD.value = far ? 0 : 1e9;
       shoot(m, { wt: wt, fs: fs, L: L, H: H, fh: fh, fl: fl, seed: seed, tx: -n[1], tz: n[0], nz: n[1], far: far }, n, [d[0] / 2, d[1] / 2], BASE + H / 2, L, H);
       g.dispose();
     }
@@ -152,6 +156,7 @@ function findChromium() {
     '一致 ' + (REF.MATCH * 100) + '% 以上・' + REF.MIN_PX + '画素以上・区分 1〜10 が現れる',
     res.ok + '/' + res.n + '(' + (res.ok / Math.max(1, res.n) * 100).toFixed(3) + '%)・' + res.panels + '面' + (miss.length ? '・現れない区分 ' + miss.join(',') : '') + (res.bad.length ? '・例 ' + res.bad.join(' | ') : ''));
   ok('夜に灯る部屋 GPU ⇄ 式', res.nl > 20000 && res.okl >= REF.MATCH * res.nl, '窓の画素で一致 ' + (REF.MATCH * 100) + '% 以上', res.okl + '/' + res.nl);
+  ok('窓明かりが時間で替わる', !res.twin && res.changed > .1 * res.rooms && res.changed < .3 * res.rooms, '1〜3割の部屋が3分のうちに点く・消える(HTML の式=検証側の式)', res.changed + '/' + res.rooms + '部屋・式の違い ' + (res.twin || 0));
   ok('外装を描く面', res.noFac === 0, '壁の画素はすべて外装を描く(番号が正・横向き)', '描かない画素 ' + res.noFac);
   ok('ページのエラー', errs.length === 0, '0件', errs.length ? errs.slice(0, 3).join(' / ') : '0件');
   console.log('=== 建物の外装:シェーダ ⇄ 検証用の式(画素で) ===');

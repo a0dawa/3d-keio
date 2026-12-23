@@ -9,7 +9,7 @@ const path = process.argv[2] || 'keio_elevated_3d.html';
 const X = require('./stub_three')(path,
   'inoTrains:inoTrains,setaTrain:setaTrain,stepXRail:stepXRail,XR:XR,INO:INO,SETA:SETA,scene:scene,GAUGE_INO:GAUGE_INO,GAUGE_SETA:GAUGE_SETA,RAIL_W:RAIL_W,' +
   'K10GEO:K10GEO,K30GEO:K30GEO,XM_WHL:XM_WHL,M_HL:M_HL,M_TL:M_TL,wireMat:wireMat,'+
-  'RAW:RAW,LAT0:LAT0,LON0:LON0,MLAT:MLAT,MLON:MLON,prjXY:prjXY');
+  'RAW:RAW,LAT0:LAT0,LON0:LON0,MLAT:MLAT,MLON:MLON,prjXY:prjXY,XFIT:XFIT,xSta:MAT.xSta,terH:terH,HALL:bldgSpan(STA.find(q=>q.n==="明大前"))[1]');
 
 /* ---- 基準(measured_1000.md・measured_300.md から写す) ---- */
 const R10 = {
@@ -147,5 +147,6 @@ const bb = (g) => { const v = verts(g); const b = [1e9, -1e9, 1e9, -1e9, 1e9, -1
     ok(nm + ':トロリ線がパンタの範囲', miss === 0 && worst < 0.36, '線路の中心から 0.36m 以内(' + R.a + ')', worst.toFixed(3) + 'm(u' + at + ')・無い所 ' + miss + '/' + n);
   }
 }
+require('./verify_xfit')(X, ok);
 console.log('\nRESULT: ' + (nNg ? 'FAIL(' + nNg + '項目NG)' : 'PASS') + '  (' + nOk + ' OK)');
 process.exit(nNg ? 1 : 0);

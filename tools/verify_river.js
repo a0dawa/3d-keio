@@ -1,0 +1,30 @@
+/* ⑦の続き:仙川(川)と仙川橋梁。川の範囲は検証側が plateau_land.js から読んだ水面(WATER)で、描いた護岸・水面・橋の三角形と登録簿 STRUCT を見る */
+module.exports = function (X, ok, WATER, polyDist, prj) {
+  const cen = (P) => { let x = 0, z = 0; for (const p of P) { x += p[0]; z += p[1]; } return [x / P.length, z / P.length]; };
+  const area = (P) => { let a = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; }); return Math.abs(a / 2); };
+  const SEN = WATER.filter((P) => { const c = cen(P), q = prj(c[0], c[1]); return q.s > 7000 && q.s < 8200 && area(P) > 1; });
+  if (!SEN.length) return;
+  const mesh = {}; X.scene.traverse((o) => { if (o.isMesh && /^(護岸|仙川の水面)$/.test(o.name)) (mesh[o.name] = mesh[o.name] || []).push(o); });
+  if (!mesh['護岸'] || !mesh['仙川の水面']) { ok('仙川の護岸と水面', false, '描いてある', '無い'); return; }
+  const tris = (ms) => { const o = []; for (const m of ms) { const P = m.geometry.attributes.position.array, I = m.geometry.index.array; for (let i = 0; i < I.length; i += 3) o.push([0, 1, 2].map((k) => [P[3 * I[i + k]], P[3 * I[i + k] + 1], P[3 * I[i + k] + 2]])); } return o; };
+  const TW = tris(mesh['仙川の水面']), G = new Map(), key = (i, j) => i * 7919 + j;
+  TW.forEach((t) => { const xs = t.map((p) => p[0]), zs = t.map((p) => p[2]); for (let i = Math.floor(Math.min(...xs) / 8); i <= Math.floor(Math.max(...xs) / 8); i++) for (let j = Math.floor(Math.min(...zs) / 8); j <= Math.floor(Math.max(...zs) / 8); j++) { const k = key(i, j); if (!G.has(k)) G.set(k, []); G.get(k).push(t); } });
+  const wy = (x, z) => { for (const [a, b, c] of G.get(key(Math.floor(x / 8), Math.floor(z / 8))) || []) { const D = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]); if (Math.abs(D) < 1e-6) continue; const u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / D, v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / D; if (u > -1e-6 && v > -1e-6 && u + v < 1 + 1e-6) return u * a[1] + v * b[1] + (1 - u - v) * c[1]; } return null; };
+  { let n = 0, lo = 1e9, hi = -1e9; for (const P of SEN) { const c = cen(P), y = wy(c[0], c[1]); if (y === null) continue; const d = X.terH(c[0], c[1]) - y; n++; lo = Math.min(lo, d); hi = Math.max(hi, d); }
+    ok('仙川の水面は掘り込んだ川床の近く', n === SEN.length && lo > 1.5 && hi < 6.5, '水部の全部の面に水面・地表の 1.5〜6.5m 下', n + '/' + SEN.length + '面・' + lo.toFixed(1) + '〜' + hi.toFixed(1) + 'm'); }
+  // 地表・道路の面を描かない範囲(シェーダが引く画像)⇄ 検証側の水部
+  { const T = X.RIV_U.uRvT.value, B = X.RIV_U.uRvB.value, W = T.image.width, H = T.image.height, D = T.image.data, val = (x, z) => { const i = Math.floor(x - B.x), j = Math.floor(z - B.y); return i < 0 || j < 0 || i >= W || j >= H ? 1 : D[4 * (j * W + i)] / 255; };
+    let a = 0, aBad = 0, b = 0, bBad = 0; for (const P of SEN) { const c = cen(P); if (polyDist(P, c[0], c[1]) > -1) continue; a++; if (val(c[0], c[1]) >= .5) aBad++; }
+    for (let x = B.x + 3; x < B.x + W; x += 6) for (let z = B.y + 3; z < B.y + H; z += 6) { let d = 1e9; for (const P of SEN) d = Math.min(d, polyDist(P, x, z)); const q = prj(x, z); if (d < 1.6 || d > 12 || (Math.abs(q.s - X.BRIDGE.s) < 20 && Math.abs(q.off) < 15)) continue; b++; if (val(x, z) < .5) bBad++; }
+    const mats = [X.groundMesh.material].concat((() => { const o = []; X.scene.traverse((m) => { if (m.isMesh && m.name === '道路の面') o.push(m.material); }); return o; })());
+    ok('地表は川の中だけ描かない', X.RIV_U.uRvOn.value === 1 && a > 20 && aBad === 0 && b > 100 && bBad <= b * .01 && mats.length > 5 && mats.every((m) => String(m.customProgramCacheKey()).includes('river')), '川の中=消す・岸から 1.6m 以上=残す', '中 ' + a + '点(残る ' + aBad + ')・外 ' + b + '点(消える ' + bBad + ')'); }
+  // 線路の下:川が北から南まで続く(水面の幅と、流れの中ほどに壁が無い)
+  const WL = tris(mesh['護岸']), S0 = X.BRIDGE.s, at = (s, o) => { const f = X.frame(s, o); return [f.x, f.z]; };
+  { let wmin = 1e9, dmin = 1e9; for (let o = -20; o <= 20; o += 1) { let best = null, r = null; for (let s = S0 - 28; s <= S0 + 28; s += .25) { const p = at(s, o), w = wy(p[0], p[1]) !== null; if (w && r === null) r = s; if (!w && r !== null) { if (!best || s - r > best[1] - best[0]) best = [r, s]; r = null; } } if (!best) { wmin = 0; continue; } wmin = Math.min(wmin, best[1] - best[0]);
+      const c = at((best[0] + best[1]) / 2, o); for (const t of WL) { const m = [(t[0][0] + t[1][0] + t[2][0]) / 3, (t[0][2] + t[1][2] + t[2][2]) / 3]; if (Math.hypot(m[0] - c[0], m[1] - c[1]) > 8) continue; let far = [t[0], t[1]], L = 0; for (const [i, j] of [[0, 1], [1, 2], [2, 0]]) { const l = Math.hypot(t[i][0] - t[j][0], t[i][2] - t[j][2]); if (l > L) { L = l; far = [t[i], t[j]]; } } if (L < .01) continue; const f = Math.max(0, Math.min(1, ((c[0] - far[0][0]) * (far[1][0] - far[0][0]) + (c[1] - far[0][2]) * (far[1][2] - far[0][2])) / (L * L))); dmin = Math.min(dmin, Math.hypot(far[0][0] + (far[1][0] - far[0][0]) * f - c[0], far[0][2] + (far[1][2] - far[0][2]) * f - c[1])); } }
+    ok('仙川は線路の下を続いて流れる', wmin > 6 && dmin > 2, '線路から ±20m で水面の幅 6m 以上・流れの中ほどから壁まで 2m 以上', '幅 ' + wmin.toFixed(1) + 'm・壁 ' + dmin.toFixed(1) + 'm'); }
+  { const t = (n) => X.STRUCT.filter((e) => e.tag === '仙川橋梁の' + n), g = t('主桁'), a = t('橋台'), c = at(S0, 0), w = wy(c[0], c[1]); let wetA = 0, un = 0; for (const e of a) for (let s = e.s0 + .1; s < e.s1; s += .3) for (let o = e.o0 + .1; o < e.o1; o += .5) { const p = at(s, o); if (SEN.some((P) => polyDist(P, p[0], p[1]) < -.6)) wetA++; }
+    for (const e of g) if (w === null || e.y0 < w + 1.2 || e.y1 > X.floorY((e.s0 + e.s1) / 2) + .01) un++;
+    const os = new Set(g.map((e) => Math.round((e.o0 + e.o1) / 2 * 10))), lo = a.length ? Math.min(...a.map((e) => e.y0)) : 0, gs = [Math.min(...g.map((e) => e.s0)), Math.max(...g.map((e) => e.s1))];
+    ok('仙川橋梁(主桁と橋台)', os.size === 4 && a.length === 4 && un === 0 && wetA === 0 && lo < w && a.some((e) => e.s0 < gs[0] + .3 && e.s1 > gs[0]) && a.some((e) => e.s0 < gs[1] && e.s1 > gs[1] - .3), '主桁4本(床版の下・水面の 1.2m 上より高い)・両端を橋台が受ける・橋台は川床まで・流れの外', '主桁 ' + os.size + '本(当たる ' + un + ')・橋台 ' + a.length + '(流れの中 ' + wetA + '点)・根元 ' + lo.toFixed(1) + 'm・水面 ' + (w === null ? '-' : w.toFixed(1)) + 'm'); }
+};

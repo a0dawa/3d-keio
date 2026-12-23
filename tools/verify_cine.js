@@ -24,7 +24,7 @@ const X = require('./stub_three')(path,
   'MAT:MAT, CITY:CITY, STA:STA, frame:frame, railY:railY, mainOff:mainOff,' +
   'SKY:()=>SKY, SKY_TEX:SKY_TEX, skyDome:skyDome, env:()=>scene.environment,' +
   'sunFollow:sunFollow, SH_MAP:SH_MAP, DOM:DOM, srgb:srgb, zRunDown:zRunDown,' +
-  'NIGHT:NIGHT, NIGHT_STAT:NIGHT_STAT, BLD_WIN_U:BLD_WIN_U, PLATS:PLATS, trains:trains, stopPosOf:stopPosOf, CAR_HALF:CAR_HALF,' +
+  'NIGHT:NIGHT, NIGHT_STAT:NIGHT_STAT, BLD_WIN_U:BLD_WIN_U,SHOP_SG:SHOP_SG, PLATS:PLATS, trains:trains, stopPosOf:stopPosOf, CAR_HALF:CAR_HALF,' +
   'STA_LIT_U:(typeof STA_LIT_U!=="undefined"?STA_LIT_U:null), MAT_BALLAST:MAT_BALLAST, deckHalf:deckHalf,' +
   'K8M:K8M, K8_TEXCACHE:(typeof K8_TEXCACHE!=="undefined"?K8_TEXCACHE:null), TRIMMAT:TRIMMAT, M_BOG:M_BOG, M_PN:M_PN, M_SH:M_SH, M_PANS:M_PANS,' +
   'LU:(typeof LU!=="undefined"?LU:null), CARS_ALL:(typeof CARS_ALL!=="undefined"?CARS_ALL:[]), platRange:platRange,' +
@@ -213,6 +213,7 @@ const TPROP = {};
     ngtVis + ' / ' + ngtEmi.toFixed(4));
   // 建物の窓明かりは壁の面のシェーダ(2026-10-12)。昼は0、夜は灯る(強さは灯りの倍率 2.5 を掛けて 1 以上)
   { const U = X.BLD_WIN_U; C.setTime('noon'); const d = U.uWinNight.value; C.setTime('night'); const n = U.uWinNight.value;
+    C.setTime('noon'); const G = X.SHOP_SG, L0 = [G.pool.visible, lum(G.mat.emissive)]; C.setTime('night'); ok('看板と店先の光(夜だけ)', L0[0] === false && L0[1] === 0 && G.pool.visible === true && lum(G.mat.emissive) > .2, '昼は消え・夜は光る', L0 + ' / ' + [G.pool.visible, lum(G.mat.emissive).toFixed(2)]);
     ok('建物の窓明かり(昼は消え・夜に灯る)', d === 0 && n >= 1.0, '昼 0・夜 ≥1.0', d + ' / ' + n.toFixed(2)); }
   /* 夜の駅に入る電車も照らされる(利用者指示:駅は明るいのに進入する電車が暗いまま)。
      世界を進めて、ホームの範囲にいる車両の車体の発光(uLit)が 0.2 以上、ホームから 100m 以上離れた車両は夜の下地だけ
