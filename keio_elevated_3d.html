@@ -13843,7 +13843,8 @@ $('btnCredit').onclick=e=>{const c=$('credits'), v=!c.classList.contains('show')
 
 function resize(){
   const w=innerWidth,h=innerHeight;
-  renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();buildNav();
+  renderer.setSize(w,h);   // 画面上の大きさも w×h に固定する(false だと、画素の密度が2倍の画面で絵が2倍にはみ出し、左上しか見えない)
+  camera.aspect=w/h;camera.updateProjectionMatrix();buildNav();
 }
 addEventListener('resize',resize);resize();
 
@@ -14648,7 +14649,7 @@ const CINE=(function(){
     tick(dt){fxT+=dt; skyDome.position.set(camera.position.x,0,camera.position.z); FX.update(fxT);},
     now:()=>({time:curTime,season:curSeason,weather:curWeather,thunder:curThunder}),
     stations:STA.map(s=>({n:s.n,x:s.x})),
-    setSize(w,h){renderer.setPixelRatio(1);renderer.setSize(w,h,false);
+    setSize(w,h){renderer.setPixelRatio(1);renderer.setSize(w,h);
       camera.aspect=w/h;camera.updateProjectionMatrix();},
     stats:()=>({calls:renderer.info.render.calls,tri:renderer.info.render.triangles}),
   };
