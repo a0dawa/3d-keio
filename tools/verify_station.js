@@ -18,7 +18,7 @@ const X = require('./stub_three')(path,
   'platRange:platRange,deckHalf:deckHalf,' +
   'PSD:PSD,K8:K8,DECK_END:DECK_END,LODS:LODS,POLE_S:POLE_S,WIRE_CAT:WIRE_CAT,' +
   'GUIDES:GUIDES,depList:depList,pidsSetTime:pidsSetTime,' +
-  'PEOPLE:(typeof PEOPLE!=="undefined"?PEOPLE:[]),scene:scene,STD:STD,POLES:(typeof POLES!=="undefined"?POLES:[]),' +
+  'PEOPLE:(typeof PEOPLE!=="undefined"?PEOPLE:[]),PNEAR:PNEAR,M_PEOPLE:M_PEOPLE,PEOPLE_U:PEOPLE_U,CINE:CINE,scene:scene,STD:STD,POLES:(typeof POLES!=="undefined"?POLES:[]),' +
   'TURNOUTS:TURNOUTS,prjXY:prjXY,INO:INO,INO_PLAT:INO_PLAT,XR:XR,RAW:RAW,LAT0:LAT0,LON0:LON0,MLAT:MLAT,MLON:MLON,VIA_COLS:VIA_COLS,lodStruct:lodStruct,camera:camera,' +
   'trains:trains,stepWorld:stepWorld,FLOW:FLOW,stopPosOf:stopPosOf,CAR_HALF:CAR_HALF,placeTrain:placeTrain,trainPSD:trainPSD,' +
   'PSD_MARKS:(typeof PSD_MARKS!=="undefined"?PSD_MARKS:null),setPSD:setPSD,' +
@@ -648,6 +648,7 @@ const w = (s, n) => String(s) + ' '.repeat(Math.max(0, n -
   }
   ok('ホームの人の立つ所', bad === null && P.length > 0, '縁から' + REF_P.EDGE + 'm・端から' + REF_P.END + 'm 以上内側、床の上の物から' + REF_P.GAP + 'm', bad || '全員');
   // 描いたインスタンス(駅ごと)の位置が登録簿と一致
+  X.camera.position.set(-9000, 900, 9000); X.lodStruct();   // 近くの人は粗い形を隠して細かい形で描くので、全員が粗い形になる遠くから測る(2026-12)
   let nI = 0, badI = null;
   X.scene.traverse((o) => { if (!o.name || o.name.indexOf('ホームの人 ') !== 0 || !o.mats) return;
     const L = P.filter((m) => 'ホームの人 ' + m.st.n === o.name);
@@ -655,31 +656,41 @@ const w = (s, n) => String(s) + ' '.repeat(Math.max(0, n -
     L.forEach((m, i) => { const f = X.frame(m.s, m.o), q = o.mats[i]; nI++;
       if ((!q || Math.hypot(q.p.x - f.x, q.p.z - f.z) > 0.01 || Math.abs(q.p.y - m.y) > 0.01) && !badI) badI = o.name + ' ' + i; }); });
   ok('ホームの人を描いた位置', badI === null && nI === P.length, '登録簿と同じ(全員)', badI || nI + '人');
-  /* 人の遠近(2026-10-12):近く(駅の中)は細かい形・ホームの外接球の縁から 120〜350m は粗い形・その先は描かない。
-     カメラが外接球の中にあるとき(距離が負)に近くの形が消えないこと(近距離の条件を入れたときに一度起きた)も見る */
+  /* 人の遠近(2026-12 細かい形を3d-shinjuku の物へ替え、駅ごとではなく1人ずつ切り替える形に変えた):
+     ・駅の中=細かい形(1人ずつ。カメラから 34m の内・視線の側・近い順に 90人まで)と粗い形の両方が出る。細かい形にした人の粗い形は大きさ 0(二重に描かない)
+     ・横 350m=粗い形だけ(隠した人は元の位置に戻る)・横 700m=無し */
   { const st = X.STA[2], f = X.frame(st.x, 0), y = X.railY(st.x) + 3;
     const nm = (k) => { let o = null; X.scene.traverse((q) => { if (q.name === k) o = q; }); return o; };
-    const N = nm('ホームの人 ' + st.n), F = nm('ホームの人(遠く) ' + st.n), res = [];
-    for (const d of [0, 350, 700]) { const g = X.frame(st.x, d); X.camera.position.set(g.x, y + (d ? 30 : 0), g.z); X.lodStruct();
-      res.push([!!(N && N.visible), !!(F && F.visible)]); }
-    const want = [[true, false], [false, true], [false, false]];
-    ok('ホームの人の遠近', N && F && JSON.stringify(res) === JSON.stringify(want), '駅の中=近く・横350m=遠く・横700m=無し', JSON.stringify(res));
+    const F = nm('ホームの人 ' + st.n), N = X.PNEAR.ims[0], L = P.filter((m) => m.st === st), res = [];
+    const REF_N = { R: 34, CAP: 90 }; let badN = null;
+    for (const d of [0, 350, 700]) { const g = X.frame(st.x, d); X.camera.position.set(g.x, y + (d ? 30 : 0), g.z); X.camera.lookAt(X.frame(st.x + 50, d).x, y, X.frame(st.x + 50, d).z); X.lodStruct();
+      res.push([X.PNEAR.ims.some((q) => q.visible && q.count > 0), !!(F && F.visible)]);
+      const C = X.PNEAR.list, cp = X.camera.position;
+      if (C.length > REF_N.CAP) badN = badN || '細かい形が ' + C.length + '人';
+      if (X.PNEAR.ims.reduce((a, q) => a + q.count, 0) !== C.length) badN = badN || '細かい形の数が候補と違う';
+      for (const q of C) if (Math.hypot(q.m.x - cp.x, q.m.y - cp.y, q.m.z - cp.z) > REF_N.R + 0.01) badN = badN || REF_N.R + 'm より遠い人が細かい形';
+      if (F) L.forEach((m, i) => { const q = F.mats[i], f = X.frame(m.s, m.o), hid = C.some((c) => c.far === F && c.i === i);
+        const shown = !!q && Math.hypot(q.p.x - f.x, q.p.z - f.z) < 0.01 && (!q.s || q.s.y > 0.5);
+        if (shown === hid) badN = badN || (hid ? '二重に描かれている人 ' : '消えたままの人 ') + i + '(横' + d + 'm)'; }); }
+    const want = [[true, true], [false, true], [false, false]];
+    ok('ホームの人の遠近', F && JSON.stringify(res) === JSON.stringify(want) && badN === null, '駅の中=近くの人は細かい形(34m・90人まで)・横350m=粗い形・横700m=無し', JSON.stringify(res) + (badN ? '・' + badN : ''));
     /* 脚は左右に分かれ、歩くときは逆の向きに振る(2026-11 利用者指摘「たまに両足が一緒に動いている人間がいる」:遠くの形は脚が1つの箱で、
        それを振っていた)。近く・遠くの形の両方で、部品 0(左脚)の頂点は z<0・部品 1(右脚)は z>0 で、どちらも頂点がある。
        頂点シェーダ(材質の onBeforeCompile を検証側の空のシェーダに当てた結果)で、部品 0 と 1 の振りの角が逆の符号 */
     let badL = null;
-    for (const o of [N, F]) { const g = o && o.geometry, A = g && g.attributes, pos = A && A.position && A.position.array, pk = A && A.aPK && A.aPK.array;
+    for (const o of X.PNEAR.ims.concat([F])) { const g = o && o.geometry, A = g && g.attributes, pos = A && A.position && A.position.array, pk = A && A.aPK && A.aPK.array;
       if (!pos || !pk) { badL = badL || (o ? o.name : '人') + ' の形が無い'; continue; }
-      let nl = 0, nr = 0;
-      for (let i = 0; i < pk.length / 2; i++) { const part = pk[i * 2], z = pos[i * 3 + 2];
-        if (part === 0) { nl++; if (!(z < -0.005) && !badL) badL = o.name + ' 左脚の頂点 z=' + z.toFixed(3); }
-        if (part === 1) { nr++; if (!(z > 0.005) && !badL) badL = o.name + ' 右脚の頂点 z=' + z.toFixed(3); } }
-      if ((nl === 0 || nr === 0) && !badL) badL = o.name + ' 脚の部品 左' + nl + '・右' + nr; }
+      let nl = 0, nr = 0, zl = 0, zr = 0;   // zl・zr=脚の頂点の左右の位置の合計(平均が中心から 5cm 以上離れる)
+      for (let i = 0; i < pk.length / 2; i++) { const part = Math.floor(pk[i * 2] + 0.01), z = pos[i * 3 + 2];
+        if (part === 0) { nl++; zl += z; if (!(z < 0.005) && !badL) badL = o.name + ' 左脚の頂点 z=' + z.toFixed(3); }
+        if (part === 1) { nr++; zr += z; if (!(z > -0.005) && !badL) badL = o.name + ' 右脚の頂点 z=' + z.toFixed(3); } }
+      if ((nl === 0 || nr === 0) && !badL) badL = o.name + ' 脚の部品 左' + nl + '・右' + nr;
+      if (!(zl / nl < -0.05 && zr / nr > 0.05) && !badL) badL = o.name + ' 脚の中心 ' + (zl / nl).toFixed(3) + '/' + (zr / nr).toFixed(3); }
     { const m = N && N.material, sh = { uniforms: {}, vertexShader: '#include <begin_vertex>\n#include <color_vertex>\n', fragmentShader: '#include <emissivemap_fragment>\n' };
       if (m && typeof m.onBeforeCompile === 'function') m.onBeforeCompile(sh);
-      const l = /aPart<\.5\)\{a=(-?)sw/.exec(sh.vertexShader), r = /aPart<1\.5\)\{a=(-?)sw/.exec(sh.vertexShader);
-      if (!(l && r && l[1] !== r[1]) && !badL) badL = '頂点シェーダで左右の脚の振りが逆でない'; }
-    ok('人の脚は左右に分かれ逆に振る', badL === null, '近く・遠くの形とも 左脚 z<0・右脚 z>0・振りの角が逆の符号', badL || '近く・遠く');
+      const g = /g=k<\.5\?(-?)1\.:\(k<1\.5\?(-?)1\.:0\.\)/.exec(sh.vertexShader), use = /vec3\(g\*S\*pSk\(\)\*w/.test(sh.vertexShader);   // 左右の脚の符号 g と、振りの角=g×sin
+      if (!(g && use && g[1] !== g[2]) && !badL) badL = '頂点シェーダで左右の脚の振りが逆でない'; }
+    ok('人の脚は左右に分かれ逆に振る', badL === null, '近く・遠くの形とも 左脚 z<0・右脚 z>0(付け根は中心で触れる。5mm まで)・脚の中心は 5cm 以上離れる・振りの角が逆の符号', badL || '近く・遠く');
   }
   /* 人の種類(2026-10-12 利用者指示:老若男女・学生・会社員・主婦など。鞄もスマホも持たないのは不自然)。検証側の決まり:
      型が6種以上・鞄(リュック・肩掛け・書類鞄・買い物袋)を持つ人が85%以上・スマホを見る人が20%以上・
@@ -692,11 +703,39 @@ const w = (s, n) => String(s) + ' '.repeat(Math.max(0, n -
     X.scene.traverse((o) => { if (!o.name || o.name.indexOf('ホームの人 ') !== 0) return;
       const A = o.geometry && o.geometry.attributes && o.geometry.attributes.iMW; const L = P.filter((m) => 'ホームの人 ' + m.st.n === o.name);
       if (!A || !A.array) { if (!badM) badM = o.name + ' 部品のビットが無い'; return; }
-      L.forEach((m, i) => { if (A.array[i * 3] !== m.look.mask && !badM) badM = o.name + ' ' + i; }); });
+      L.forEach((m, i) => { if (A.array[i * 4] !== m.look.mask && !badM) badM = o.name + ' ' + i; }); });
     ok('ホームの人の種類・鞄・スマホ', types.size >= 6 && bag >= 0.85 * P.length && ph >= 0.2 * P.length && !badArm && badM === null,
       '型6種以上・鞄85%以上・スマホ20%以上・腕と部品が合う',
       types.size + '種・鞄' + (100 * bag / P.length).toFixed(0) + '%・スマホ' + (100 * ph / P.length).toFixed(0) + '%' + (badArm ? '・腕の不一致' : '') + (badM ? '・' + badM : ''));
   }
+  /* 男女の形と服(2026-12 利用者指示「3d-shinjuku の新しい人のモデルを移す」)。検証側の決まり:
+     ・細かい形は3つ=男・女の短い髪・女の長い髪。1人 2,500〜4,500 三角形、粗い形は 350 以下(全員が描かれるので)
+     ・人の性と形が合う(男に女の形・長い髪・スカート・ワンピースを付けない)・女は 40〜60%・身長の平均は男が 8cm 以上高い
+     ・肩の幅(腕を含めた左右の幅)は男が広い・髪型は男 4種・女 6種が全部出る・服は季節で変わる(夏にコートの人は 0・冬は 30% 以上)
+     ・季節を変えるとシェーダの季節の番号が変わる */
+  { const HAIRL = 8, SKIRT = 9, tri = (g) => (g.index ? g.index.count : g.attributes.position.array.length / 3) / 3, has = (m, b) => ((m >> b) & 1) === 1;
+    const T3 = X.PNEAR.ims.map((o) => tri(o.geometry)); let farG = null; X.scene.traverse((o) => { if (o.name && o.name.indexOf('ホームの人 ') === 0) farG = o.geometry; });
+    const tF = farG ? tri(farG) : 1e9, LK = P.map((m) => m.look), W = LK.filter((l) => l.fem), M = LK.filter((l) => !l.fem), avg = (a) => a.reduce((s, l) => s + l.h, 0) / a.length;
+    const ad = (a) => a.filter((l) => !l.kid), dH = avg(ad(M)) - avg(ad(W));
+    let e = null;
+    if (T3.length !== 3 || T3.some((t) => t < 2500 || t > 4500)) e = '細かい形の三角形 ' + T3.join('/');
+    if (tF > 350) e = e || '粗い形の三角形 ' + tF;
+    const mis = LK.find((l) => (l.geo === 0) === l.fem || (l.geo === 2) !== has(l.mask, HAIRL) || (!l.fem && (has(l.mask, SKIRT) || l.cloth.includes(4))) || (l.body & 1) !== (l.fem ? 1 : 0));
+    if (mis) e = e || '性と形が合わない人 ' + mis.type;
+    if (!(W.length >= 0.4 * LK.length && W.length <= 0.6 * LK.length)) e = e || '女性の割合';
+    if (!(dH >= 0.08)) e = e || '身長の差 ' + dH.toFixed(2);
+    const st = (a, k) => new Set(a.map((l) => k(l))).size, hm = st(M, (l) => l.style), hw = st(W, (l) => l.geo + ':' + l.style);
+    if (hm !== 4 || hw !== 6) e = e || '髪型 男' + hm + '・女' + hw;
+    const coat = [0, 1, 2].map((s) => LK.filter((l) => l.cloth[s] === 3).length / LK.length);
+    if (coat[0] > 0 || coat[2] < 0.3) e = e || 'コートの割合 夏' + coat[0].toFixed(2) + '・冬' + coat[2].toFixed(2);
+    // 肩の高さ(形の座標 0.70〜0.80)の半幅。形は実寸[m](横)
+    const sh = X.PNEAR.ims.map((o) => { const p = o.geometry.attributes.position.array, k = o.geometry.attributes.aPK.array; let w = 0;
+      for (let i = 0; i < p.length / 3; i++) if (Math.floor(k[2 * i] + 0.01) === 2 && p[3 * i + 1] > 0.70 && p[3 * i + 1] < 0.82) w = Math.max(w, Math.abs(p[3 * i + 2])); return w; });
+    if (!(sh[0] > sh[1] * 1.05 && sh[0] > sh[2] * 1.05)) e = e || '肩の半幅 ' + sh.map((v) => v.toFixed(3)).join('/');
+    const uS = ['spring', 'summer', 'autumn', 'winter'].map((k) => { X.CINE.setSeason(k); return X.PEOPLE_U.uSea.value; }); X.CINE.setSeason('summer');
+    if (uS.join() !== '0,1,2,3') e = e || '季節の番号 ' + uS.join();
+    ok('ホームの人の男女・髪型・季節の服', e === null, '男・女2つの形・性と形が合う・女 40〜60%・髪型 男4種と女6種・冬だけコート',
+      e || '三角形 ' + T3.join('/') + '(粗い形 ' + tF + ')・女 ' + (100 * W.length / LK.length).toFixed(0) + '%・身長の差 ' + (100 * dH).toFixed(0) + 'cm・コート 夏0%/冬' + (100 * coat[2]).toFixed(0) + '%'); }
 }
 /* ---- 階段・エスカレーターの幅(2026-10-13 利用者指示:ホームの幅が変わったので再調整)。検証側の決まり:
    ・線路のある縁と井戸の間(通り道)は 1.5m 以上(島式は両側、相対式は線路の側)

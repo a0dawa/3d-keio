@@ -20,7 +20,7 @@ const X = require('./stub_three')(path,
   'K8GEO:K8GEO,XM_WHL:XM_WHL,K10:K10,K30:K30,' +
   'GAUGE_INO:GAUGE_INO,GAUGE_SETA:GAUGE_SETA,RAIL_W:RAIL_W,prjXY:prjXY,frame:frame,' +
   'VIA_COLS:VIA_COLS,EXPY:EXPY,railY:railY,DECK_END:DECK_END,ROADS_PL:ROADS_PL,CITY_LODS:CITY_LODS,' +
-  'RD_CARS:(typeof RD_CARS!=="undefined"?RD_CARS:[]),RD_LANES:(typeof RD_LANES!=="undefined"?RD_LANES:[]),' +
+  'CARHI:CARHI,VEH:VEH,BUS_BAND:ROADGEO.bus.band,RD_CARS:(typeof RD_CARS!=="undefined"?RD_CARS:[]),RD_LANES:(typeof RD_LANES!=="undefined"?RD_LANES:[]),' +
   'stepRoadCars:(typeof stepRoadCars!=="undefined"?stepRoadCars:()=>{}),carsDraw:carsDraw,camera:camera,' +
   'PEDS:(typeof PEDS!=="undefined"?PEDS:[]),SIDEWALKS:(typeof SIDEWALKS!=="undefined"?SIDEWALKS:[]),pedPos:(typeof pedPos!=="undefined"?pedPos:null),' +
   'stepPeds:(typeof stepPeds!=="undefined"?stepPeds:()=>{}),KANPACHI_X:KANPACHI_X,' +
@@ -1782,7 +1782,7 @@ if (X.ROADS_PL.length) {
   const C = X.RD_CARS, M = C.meshes || {};
   ok('自動車の台数', C.length >= 40 && X.RD_LANES.length >= 20, '40台以上・20車線以上', C.length + '台・' + X.RD_LANES.length + '車線');
   const nk = (k) => C.filter((c) => c.kind === k).length;
-  ok('トラック・バスも走る', nk('truck') >= REF_RD.MIN_TRUCK && nk('bus') >= REF_RD.MIN_BUS, 'トラック・バス各 5台以上', 'トラック' + nk('truck') + '・バス' + nk('bus') + '・乗用車' + nk('car') + '・軽バン' + nk('van'));
+  ok('トラック・バスも走る', nk('truck') >= REF_RD.MIN_TRUCK && nk('bus') >= REF_RD.MIN_BUS, 'トラック・バス各 5台以上', 'トラック' + nk('truck') + '・バス' + nk('bus') + '・乗用車' + ['sedan', 'suv', 'compact', 'minivan', 'taxi'].reduce((a, k) => a + nk(k), 0) + '・軽バン' + nk('kvan'));
   const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
     const a = P[i], b = P[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const ground = X.ROADS_PL.filter((R) => !(R.k === 2 && R.sec === 2));
@@ -1795,6 +1795,30 @@ if (X.ROADS_PL.length) {
   // 描くのは近い車だけ(carsDraw)。検証では全台を書かせて測る。遠い車を描かないことも見る
   { const cp = X.camera.position; cp.set(-9000, 50, 3000); X.carsDraw(); const nDraw = Object.values(M).reduce((a, m) => a + m.count, 0);
     ok('遠い車は描かない', nDraw < C.length, 'カメラから遠い車はインスタンスに書かない', nDraw + '/' + C.length + '台'); }
+  /* 車の形(2026-12 利用者指示「3d-shinjuku の新しい車のモデルを移す」)。検証側の決まり:
+     ・8車種が全部走る(セダン・SUV・コンパクト・ミニバン・タクシー・軽バン・トラック・バス)。長さは実車のおおよその範囲[m]
+     ・形は3段階:すぐ近く(42m の内・近い順に8台まで)→近く→遠く。三角形は この順に減る。1台を二重に描かない(3段階の合計=描く範囲の台数)
+     ・バスは京王バスの色(白地に赤と紺の帯。下が赤・上が紺) */
+  { const REF_V = { L: { sedan: [4.3, 5.0], suv: [4.2, 5.0], compact: [3.6, 4.4], minivan: [4.4, 5.1], taxi: [4.3, 5.0], kvan: [3.2, 3.5], truck: [6, 12], bus: [9, 12] }, R: 42, MAX: 8 }, K = Object.keys(REF_V.L);
+    const tri = (g) => (g.index ? g.index.count : g.attributes.position.array.length / 3) / 3; let e = null, ex = '';
+    for (const k of K) { const v = X.VEH[k]; if (!v || nk(k) === 0) { e = e || k + ' が走っていない'; continue; }
+      if (v.L < REF_V.L[k][0] || v.L > REF_V.L[k][1]) e = e || k + ' の長さ ' + v.L;
+      const h = X.CARHI.get(k), t = [h.tri, tri(v.geo), tri(v.geoFar)]; ex += (ex ? ' ' : '') + k + t.map((q) => Math.round(q)).join('>');
+      if (!(t[0] > t[1] && t[1] > t[2] && t[2] <= 700)) e = e || k + ' の三角形 ' + t.join('/'); }
+    if (C.some((c) => K.indexOf(c.kind) < 0)) e = e || '知らない車種 ' + C.find((c) => K.indexOf(c.kind) < 0).kind;
+    // いちばん混んだ所(42m の内の車が多い車)のそばに立って数える
+    const PS = C.map((c) => c.lane.pos(c.u)); let bi = 0, bn = 0; PS.forEach((p, i) => { const n = PS.filter((q) => Math.hypot(q.x - p.x, q.z - p.z) < REF_V.R - 6).length; if (n > bn) { bn = n; bi = i; } });
+    X.camera.position.set(PS[bi].x, X.terH(PS[bi].x, PS[bi].z) + 1.6, PS[bi].z); X.carsDraw();
+    const nH = K.reduce((a, k) => a + X.CARHI.pool[k].im[0].count, 0), nN = K.reduce((a, k) => a + C.meshesNear[k].count, 0), nF = K.reduce((a, k) => a + M[k].count, 0), nD = C.filter((c) => c.mi >= 0).length;
+    if (nH !== Math.min(REF_V.MAX, bn) && !(bn < REF_V.MAX && nH >= bn && nH <= REF_V.MAX)) e = e || 'すぐ近くの形 ' + nH + '台(42m の内 ' + bn + '台)';
+    if (nH + nN + nF !== nD) e = e || '3段階の合計 ' + (nH + nN + nF) + ' ≠ 描く車 ' + nD;
+    const B = X.BUS_BAND.slice().sort((a, b) => a[0] - b[0]), rgb = (h) => [h >> 16 & 255, h >> 8 & 255, h & 255], r = rgb(B[0][2]), n = rgb(B[1][2]);
+    if (!(B.length === 2 && r[0] > 150 && r[1] < 80 && r[2] < 90 && n[2] > n[0] && n[2] > n[1] && n[0] < 80)) e = e || 'バスの帯の色';
+    // 描いたバスの地の色(車体の色に掛ける色)は、どの段階の形でも白
+    { const b = C.findIndex((c) => c.kind === 'bus'), p = PS[b]; X.camera.position.set(p.x + 6, X.terH(p.x, p.z) + 1.6, p.z); X.camera.lookAt(p.x, X.terH(p.x, p.z) + 1.5, p.z); X.carsDraw();
+      const H = X.CARHI.pool.bus.im[0], cs = H.cols.slice(0, H.count).concat(C.meshesNear.bus.cols.slice(0, C.meshesNear.bus.count), M.bus.cols.slice(0, M.bus.count));
+      if (H.count < 1 || cs.some((h) => h !== 0xffffff)) e = e || 'バスの地の色 ' + cs.map((h) => h.toString(16)).join('/') + '(すぐ近く ' + H.count + '台)'; }
+    ok('車の種類と形の3段階', e === null, '8車種・42m の内は8台まで細かい形・1台は1つの形だけ・京王バスの帯', e || ex + '・すぐ近く' + nH + '/近く' + nN + '/遠く' + nF + '台'); }
   X.carsDraw(true);
   const posOf = (c) => { const q = M[c.kind] && M[c.kind].mats && M[c.kind].mats[c.mi]; if (!q) return null; const Q = q.q;   // 向き=インスタンスの回転の +x
     return { x: q.p.x, z: q.p.z, hx: Q ? 1 - 2 * (Q.y * Q.y + Q.z * Q.z) : NaN, hz: Q ? 2 * (Q.x * Q.z - Q.w * Q.y) : NaN }; };

@@ -302,7 +302,10 @@ class PMREM {
     o.source = t; return soft({ texture: o }); }
   dispose() {}
 }
+// 外接球(中心と半径を実値で持つ。まとまりの近さの判定=PNEAR が読む)
+class Sph3 { constructor(c, r) { this.center = c || new V3(); this.radius = r === undefined ? -1 : r; return soft(this); } }
 const REAL = {
+  Sphere: Sph3,
   Vector3: V3, Vector2: V2, Vector4: V4, Object3D: Obj3D, Group, Scene, Mesh, BufferGeometry: BufGeo, DirectionalLight: DirLight,
   PerspectiveCamera: PerspCam, CanvasTexture: Tex, Texture: Tex, DataTexture: DataTex, WebGLRenderer: Renderer,
   Matrix4: M4, InstancedMesh: Inst, Color, Fog, Euler, Quaternion: Quat,
