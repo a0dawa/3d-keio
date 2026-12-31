@@ -4358,11 +4358,12 @@ function signUV(k){
   return [[u0,v0],[u1,v0],[u1,v1],[u0,v1]];
 }
 /* 看板を1枚貼る。中心(s,off)・幅 w・高さ y0〜y1、向き face=+1(北=+off向き)/-1(南)/
-   'e'(新宿方=-s向き)/'w'(+s向き)。見る人の左に UV の左端が来るように頂点を並べる。 */
+   'e'(新宿方=-s向き)/'w'(+s向き)。見る人の左に UV の左端が来るように頂点を並べる。
+   yaw=線路の中心線からの向きの差[rad](ホームの端で中心の線が曲がる所の駅名標。省けば 0) */
 const SIGNS=[];                      // 看板の登録簿(検証が向きと駅名の左右を確かめる)
-function signQuad(Sx,k,s,off,y0,y1,w,face){
+function signQuad(Sx,k,s,off,y0,y1,w,face,yaw){
   SIGNS.push({k:k,s:s,off:off,y0:y0,y1:y1,w:w,face:face});
-  const A=Sx.axes(s,off), c=[A.f.x,0,A.f.z];
+  const A=Sx.axes(s,off,yaw), c=[A.f.x,0,A.f.z];
   let L,R,out;                                 // 見る人から見た左端・右端の水平方向
   if(face===1||face===-1){
     const f=face;                              // 北向きの面を見る人は南を向く→左は新宿方(-s)
@@ -5441,9 +5442,10 @@ for(const s of STA){
     const SIGN_D=[-75,-45,-STD.COLP/2,45,75];
     for(const d of SIGN_D){
       const ss=pm+d; if(nearAny(ss,lifts,1.5)) continue;
-      for(const f of[1,-1]) signQuad(S.mg,3*i+(f>0?0:1),ss,pcs(ss)+f*0.035,ry0-0.55,ry0-0.1,1.6,f);
-      S.mg.col(0x3a4048).box(SV,ss,pcs(ss),ry0-0.57,ry0-0.08,1.66,0.06);
-      S.md.col(0x5b6470).box(SV,ss,pcs(ss),ry0-0.08,ry0,0.04,0.04);
+      const yaw=rowYaw(ss,pcs);                     // 照明の器具と同じくホームの中心の線の向き(2026-12-31 利用者指示。端の駅名標で最大 2.7° 違っていた)
+      for(const f of[1,-1]) signQuad(S.mg,3*i+(f>0?0:1),ss,pcs(ss)+f*0.035,ry0-0.55,ry0-0.1,1.6,f,yaw);
+      S.mg.col(0x3a4048).box(SV,ss,pcs(ss),ry0-0.57,ry0-0.08,1.66,0.06,{yaw:yaw});
+      S.md.col(0x5b6470).box(SV,ss,pcs(ss),ry0-0.08,ry0,0.04,0.04,{yaw:yaw});
     }
     { // ホームの時計(2026-12 利用者指示):柱と柱の間で、駅名標・階段・EV(と入口の案内・発車標)から離れた所に 1面2か所(狭いホームは1か所)
       let nC=0;

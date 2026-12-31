@@ -1005,7 +1005,8 @@ const w = (s, n) => String(s) + ' '.repeat(Math.max(0, n -
    付けずに東西へ置かれ、昼の器具(結合ジオメトリ)は待避線の側の縁が曲がるホームの端で線路の中心線の向きのままだった。
    ホームの向き=両縁の中ほどを結ぶ線の向き。縁のずれは面する線路(TRACKS の位置関数)から検証側で求める(モデルの edge・rowYaw は使わない) */
 {
-  const LR = { TOL: 0.5, L: 1.4, W: 0.17, MIN_DAY: 500, MIN_NIGHT: 100 };          // 向きの差の許容[°]・昼の器具の光る面の長さと幅[m]・数の下限
+  const LR = { TOL: 0.5, L: 1.4, W: 0.17, MIN_DAY: 500, MIN_NIGHT: 100,
+    SIGN: [1.6, 0.45], BOX: [1.66, 0.06], MIN_SIGN: 100 };          // 向きの差の許容[°]・昼の器具の光る面の長さと幅[m]・数の下限
   const face = (st, e, sg) => {                                                   // 縁 e(sg の側)が面する線路のずれ。無ければ 0
     const t = X.TRACKS.filter((t) => st.x > t.x0 && st.x < t.x1).map((t) => [sg * (t.zf(st.x) - e), t]).filter((q) => q[0] > 0.3 && q[0] < 2.6).sort((a, b) => a[0] - b[0])[0];
     return t ? (s) => t[1].zf(Math.max(t[1].x0, Math.min(t[1].x1, s))) - t[1].zf(st.x) : () => 0; };
@@ -1023,15 +1024,21 @@ const w = (s, n) => String(s) + ' '.repeat(Math.max(0, n -
   for (const nm of ['ホームの照明', 'ホームの照明のにじみ', 'ホームの照明の光だまり']) { let im = null; X.scene.traverse((o) => { if (o.name === nm) im = o; });
     judge(nm + 'の向き', im ? im.mats.map((M) => { const Q = M.q || { x: 0, y: 0, z: 0, w: 1 }; return [M.p.x, M.p.z, 1 - 2 * (Q.y * Q.y + Q.z * Q.z), 2 * (Q.x * Q.z - Q.w * Q.y)]; }) : [], LR.MIN_NIGHT); }
   // 昼:天井の器具の光る面(下を向いた 1.4×0.17m の四角)を、駅の結合ジオメトリの三角形から探す
-  const day = [], seen = new Set();
-  X.scene.traverse((o) => { const g = o.geometry; if (o.material !== X.MAT.stVC || !g || !g.attributes || !g.attributes.position || seen.has(g)) return; seen.add(g);
+  const day = [], box = [], sign = [], seen = new Set();
+  X.scene.traverse((o) => { const g = o.geometry, sg = o.material === X.MAT.sign; if ((o.material !== X.MAT.stVC && !sg) || !g || !g.attributes || !g.attributes.position || seen.has(g)) return; seen.add(g);
     const P = g.attributes.position.array, I = g.index ? g.index.array : null, n = I ? I.length : P.length / 3;
     for (let i = 0; i + 2 < n; i += 3) { const v = [0, 1, 2].map((k) => { const j = 3 * (I ? I[i + k] : i + k); return [P[j], P[j + 1], P[j + 2]]; });
+      if (sg) {                                                                   // 駅名標の面(縦 0.45m・幅 1.6m):水平な辺の向き
+        const e = [[0, 1], [1, 2], [2, 0]].find((e) => Math.abs(v[e[0]][1] - v[e[1]][1]) < 1e-3), hs = v.map((q) => q[1]); if (!e) continue;
+        const a = v[e[0]], b = v[e[1]]; if (Math.abs(Math.hypot(b[0] - a[0], b[2] - a[2]) - LR.SIGN[0]) > 0.004 || Math.abs(Math.max(...hs) - Math.min(...hs) - LR.SIGN[1]) > 0.004) continue;
+        sign.push([(a[0] + b[0]) / 2, (a[2] + b[2]) / 2, b[0] - a[0], b[2] - a[2]]); continue; }
       if (Math.abs(v[0][1] - v[1][1]) > 1e-3 || Math.abs(v[0][1] - v[2][1]) > 1e-3) continue;
       const E = [[0, 1], [1, 2], [2, 0]].map((e) => { const a = v[e[0]], b = v[e[1]]; return [Math.hypot(b[0] - a[0], b[2] - a[2]), a, b]; }).sort((a, b) => a[0] - b[0]);
-      if (Math.abs(E[0][0] - LR.W) > 0.004 || Math.abs(E[1][0] - LR.L) > 0.004 || Math.abs(E[2][0] - Math.hypot(LR.L, LR.W)) > 0.004) continue;
-      const a = E[1][1], b = E[1][2]; day.push([(a[0] + b[0]) / 2, (a[2] + b[2]) / 2, b[0] - a[0], b[2] - a[2]]); } });
+      const T = [[LR.L, LR.W, day], [LR.BOX[0], LR.BOX[1], box]].find((T) => Math.abs(E[0][0] - T[1]) < 0.004 && Math.abs(E[1][0] - T[0]) < 0.004 && Math.abs(E[2][0] - Math.hypot(T[0], T[1])) < 0.004); if (!T) continue;
+      const a = E[1][1], b = E[1][2]; T[2].push([(a[0] + b[0]) / 2, (a[2] + b[2]) / 2, b[0] - a[0], b[2] - a[2]]); } });
   judge('天井の照明器具の向き', day, LR.MIN_DAY);
+  judge('駅名標の面の向き', sign, LR.MIN_SIGN);                                  // 端の駅名標が最大 2.7° 違っていた(同日 利用者指示)
+  judge('駅名標の箱の向き', box, LR.MIN_SIGN);
 }
 console.log('=== 駅の構造の検証 ===');
 console.log('');
