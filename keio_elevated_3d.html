@@ -7479,6 +7479,18 @@ const NIGHT=(function(){
   const lit=o=>mkMat('MeshBasicMaterial',Object.assign(
     {blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,fog:false},o));
 
+  /* 街灯のにじみ:灯1つに板1枚。カメラを向き、中心から縁へ消える(以前は粗い球を加算で重ね、八角形の縁が見えた。2026-12 利用者指示)。
+     R=にじみの半径[m](縁で0になるので、以前の球 1.7m より少し大きい)・灯具の球(半径 0.42m)の手前へ出す */
+  const LAMP_GLOW_R=2.4, lampGlowGeo=new THREE.BufferGeometry();
+  lampGlowGeo.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0, 0,0,0, 0,0,0, 0,0,0],3));
+  lampGlowGeo.setAttribute('aG',new THREE.Float32BufferAttribute([-1,-1, 1,-1, 1,1, -1,1],2)); lampGlowGeo.setIndex([0,1,2,0,2,3]);
+  const lampGlowMat=lit({color:glow(0xffd27a)});
+  lampGlowMat.onBeforeCompile=sh=>{
+    sh.vertexShader='attribute vec2 aG; varying vec2 vG;\n'+sh.vertexShader.replace('#include <project_vertex>',
+      '#include <project_vertex>\n vG=aG; mvPosition.xyz+=normalize(-mvPosition.xyz)*.5; mvPosition.xy+=aG*'+LAMP_GLOW_R.toFixed(2)+'; gl_Position=projectionMatrix*mvPosition;');
+    sh.fragmentShader='varying vec2 vG;\n'+sh.fragmentShader.replace('#include <color_fragment>',
+      '#include <color_fragment>\n { float r=length(vG), k=max(0.,1.-r); diffuseColor.rgb*=.42*k*k*k+.55*exp(-r*r*34.); }'); };
+  lampGlowMat.customProgramCacheKey=()=>'lampglow1';
   /* ---- 街灯(高架の側道の外側と甲州街道) ---- */
   {
     const pts=[];
@@ -7491,8 +7503,7 @@ const NIGHT=(function(){
     const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),sc=new THREE.Vector3(1,1,1);
     const head=new THREE.InstancedMesh(new THREE.SphereGeometry(0.42,6,4),
       mkMat('MeshBasicMaterial',{color:glow(0xffe3ad),fog:false}),pts.length);
-    const halo=new THREE.InstancedMesh(new THREE.SphereGeometry(1.7,8,5),
-      lit({color:glow(0xffd27a),opacity:0.20}),pts.length);
+    const halo=new THREE.InstancedMesh(lampGlowGeo,lampGlowMat,pts.length); halo.name='街灯のにじみ'; halo.frustumCulled=false;
     // 地上の街灯は建物・樹木に埋まる位置を除く(高架上の灯りは対象外)
     for(let k=pts.length-1;k>=0;k--){
       const p=pts[k]; if(p[2]!==undefined) continue;
@@ -13118,10 +13129,12 @@ function roadCarPos(c){ return c.lane.pos(c.u); }   // 車の位置(世界座標
 /* 1歩進める。交差部(l.z。下の CROSS が作る)の手前では、次の全部を満たすまで停止線で待つ:
      ・その向きの信号が青(信号の無い所は見ない)・交わる車線の車が触れ得る範囲に残っていない・渡りきった先に自分が入る空きがある
    中で止まる車が無いので、交わる車どうしは重ならず、にらみ合いも起きない。同時に来たら、長く待っている車が先 */
-const CAR_DEC=3.0, CAR_ACC=2.0;                             // 停止線の手前の減速・発進の加速[m/s²](一般的な値の推定)
+const CAR_DEC=3.0, CAR_ACC=2.0, V_SIG=6.0;   // V_SIG=信号のある渋滞の道の速さ[m/s]:止まるのは信号と前の車だけ(信号の無い渋滞の道は速さの波で止まる)。平均は前とほぼ同じになる
+// 停止線の手前の減速・発進の加速[m/s²](一般的な値の推定)
 const ringPos=c=>{ const L=c.lane; return L.dir>0?c.u-L.L0:L.L1-c.u; };          // 進む向きに測った、輪の上の位置 0〜R
 const ringMod=(x,R)=>((x%R)+R)%R;
-const zoneOff=(c,z)=>{ const R=c.lane.L1-c.lane.L0, d=ringMod(ringPos(c)-z.s,R); return d>R-40?d-R:d; };   // 交差部の始まりから測った車の中心
+// 交差部の始まりから測った車の中心
+const zoneOff=(c,z)=>{ const R=c.lane.L1-c.lane.L0, d=ringMod(ringPos(c)-z.s,R); return d>Math.max(R-40,(z.len+6+R)/2)?d-R:d; };     // 短い車線(40m など)では、抜けた車と近づく車の境を中ほどに置く
 const zoneBusy=o=>o.z.H.some(c=>zoneOff(c,o.z)-c.L/2<o.e);       // 交わる交差部に、触れ得る範囲(終わり o.e)をまだ抜けていない車がいるか
 function stepRoadCars(dt){
   const lm=RD_CARS.lamps, gm=RD_CARS.glow; if(!lm) return;
@@ -13142,7 +13155,10 @@ function stepRoadCars1(dt){
       let z=null, dz=1e9, d2=1e9;
       for(const q of L.z){ if(c.hold.includes(q)) continue; let d=ringMod(q.s-fr,R); if(d>R-1) d=0; if(d<dz){ d2=dz; dz=d; z=q; } else if(d<d2) d2=d; }
       for(const q of L.z) if(q!==z) d2=Math.min(d2,dz+ringMod(q.s-(z?z.s:0),R)); if(L.z.length===1) d2=dz+R;
-      c.stop=z?dz-0.3:1e9;
+      c.stop=z?dz-0.3:1e9; c.q={z:z,dz:dz,d2:d2,gap:gap,f:f}; }
+    /* adv=必ず進む距離(前の車の後ろか、許しの出ていない次の停止線まで)。車列の前から後ろへ伝える(輪なので2回)。前の車がいずれ空ける所をあてにして続けて入れるので、青の間に列で渡れる */
+    if(L.z&&L.z.length) for(let k=2*A.length-1;k>=0;k--){ const c=A[k%A.length], q=c.q; c.adv=Math.max(c.adv,Math.min(q.gap+q.f.adv-2.0,q.z?q.dz-0.3:1e9)); }
+    if(L.z&&L.z.length) for(const c of A){ const {z,dz,d2,gap,f}=c.q;
       if(!z||dz>c.v*c.v/(2*CAR_DEC)+4){ c.w=0; continue; }
       if(!c.w) c.w=RD_T;
       const go=!z.sig||(signalLit(z.sig,RD_T)&&(c.v>3||signalLit(z.sig,RD_T+2)));
@@ -13159,7 +13175,7 @@ function stepRoadCars1(dt){
       const c=A[i], f=A[(i+1)%A.length];
       let gap=ringMod(ringPos(f)-ringPos(c),R); if(A.length===1) gap=R;
       gap-=(c.L+f.L)/2;
-      let vt=L.heavy?c.v0*Math.max(0,Math.sin(0.35*RD_T+c.ph*0.15-ringPos(c)*0.04)*0.8+0.45):c.v0;
+      let vt=L.heavy&&L.sig?V_SIG:L.heavy?c.v0*Math.max(0,Math.sin(0.35*RD_T+c.ph*0.15-ringPos(c)*0.04)*0.8+0.45):c.v0;
       if(c.hold&&c.hold.length) vt=Math.max(vt,2.5);             // 交差部の中では止まらない
       const st=c.stop===undefined?1e9:Math.max(0,c.stop);
       c.v=Math.max(0,Math.min(vt,(gap-2.0)/1.0,Math.sqrt(2*CAR_DEC*st),L.z&&L.z.length?c.v+CAR_ACC*dt:1e9));
@@ -13274,7 +13290,7 @@ const PED_FAR=250;
    登録簿 ROAD_MARKS(⑦の 4i が検証側の plateau_land.js の道路・交差部と照合) */
 const MARK_NEAR=320, SIG_NEAR=650, MARK_BAND=300;
 const ROAD_MARKS={edge:0, center:[], lane:[], bars:[], stop:[], tomare:[], signals:[], guards:[], signs:[], lampN:0, chunks:0};
-const SIGNAL={im:null, lamps:[], t:-1};
+const SIGNAL={im:null, lamps:[], nodes:[], t:-1};     // nodes=信号のある交差部:{X:交差部の面,ph:時刻のずれ,ref:組0の向き}(車線の交差部 CROSS が使う)
 if(PLL&&ROADS_PL.length){
   const swW=w=>w>=8?Math.min(3.0,Math.max(1.5,w*0.18)):0;
   const area=P=>{let A=0; for(let i=0;i<P.length;i++){const a=P[i], b=P[(i+1)%P.length]; A+=a[0]*b[1]-b[0]*a[1];} return A/2;};
@@ -13424,7 +13440,7 @@ if(PLL&&ROADS_PL.length){
     // 信号:幹線(幅 7m 以上)の口があるか、幅 8m 以上の口が2つ以上。横断歩道:信号があるか、幅 7m 以上の口が2つ以上
     const w7=mouths.filter(m=>m.W>=7).length, w8=mouths.filter(m=>m.W>=8).length;
     const signal=mouths.some(m=>m.N.k===1&&m.W>=7)||w8>=2, crossing=signal||w7>=2;
-    const phase=Math.random()*60, nRef=[mouths[0].nx,mouths[0].nz];
+    const phase=Math.random()*60, nRef=[mouths[0].nx,mouths[0].nz], node={X:X,ph:phase,ref:nRef}; if(signal) SIGNAL.nodes.push(node);
     for(const m of mouths){
       const P0=(x,v)=>[m.a[0]+m.tx*x+m.nx*v, m.a[1]+m.tz*x+m.nz*v];   // 口の座標:x=縁に沿って・v=交差部から外へ
       const inRoad=p=>roadsAt(p[0],p[1]).length>0&&!cutHit(p[0],p[1],0.3);
@@ -13450,7 +13466,7 @@ if(PLL&&ROADS_PL.length){
             boxA(q,hx,y0+5.0,hz,ax,az,1.25,0.32,0.42,0x2c3034);                  // 灯器の箱(腕の向きに横長)
             boxA(q,hx+m.nx*0.18,y0+5.36,hz+m.nz*0.18,ax,az,1.3,0.05,0.04,0x2c3034);  // 庇
             // 灯(近づく車から見て左から青・黄・赤。車の左= l)
-            const lamp=(x,y,z,fx,fz,kind,g)=>{ SIGNAL.lamps.push({x:x,y:y,z:z,fx:fx,fz:fz,kind:kind,g:g,ph:phase}); };
+            const lamp=(x,y,z,fx,fz,kind,g)=>{ SIGNAL.lamps.push({x:x,y:y,z:z,fx:fx,fz:fz,kind:kind,g:g,ph:phase,node:node,n:[m.nx,m.nz]}); };
             for(const [k,o] of [['G',-0.4],['Y',0],['R',0.4]]){ const dd=o*(lx*ax+lz*az>0?-1:1);   // 車の左へ青
               lamp(hx+ax*dd+m.nx*0.17,y0+5.21,hz+az*dd+m.nz*0.17,m.nx,m.nz,k,grp); }
             // 歩行者用(横断歩道の向こうの人へ=腕の向き)
@@ -13564,6 +13580,7 @@ if(PLL&&ROADS_PL.length){
     { const ue=exitHi?u1+0.9:u0-0.9; vehSig(E(ue,0.9),exitHi?[-t[0],-t[1]]:[t[0],t[1]],fx,1,'広場から出る車'); }
     pedSig(E(u0-0.5,-ws/2),[t[0],t[1]],1); pedSig(E(u1+0.5,-ws/2),[-t[0],-t[1]],1);                     // 口を渡る人(広場の車が赤のとき)
     pedSig(E(uc+sN*2.4,-ws/2),[-nP[0],-nP[1]],0); pedSig(E(uc+sN*2.4,-(Wd-ws/2)),[nP[0],nP[1]],0);        // 計画の道路を渡る人
+    rec.node={ph:ph,g:0};                                  // 計画の道路の車の信号(組0。CROSS が使う)
     ROAD_MARKS.plaza.push(rec);
   };
   if(MEIDA.on) plazaX('明大前',MEIDA.c154,MEIDA.W154,MEIDA.SW154,MEIDA.roadway,(x,z)=>polyDist(MEIDA.plaza,x,z)<0);
@@ -13626,24 +13643,60 @@ function signalLit(L,t){ const c=((t+L.ph+(L.g?30:0))%60+60)%60;
     const fl=()=>{ if(!g.length) return; const a={s:Math.min(...g.map(v=>v[0]))-1,e:Math.max(...g.map(v=>v[0]))+1}, b={s:Math.min(...g.map(v=>v[1]))-1,e:Math.max(...g.map(v=>v[1]))+1};
       a.o=b; b.o=a; raw[i].push(a); raw[j].push(b); g=[]; };
     for(const h of H){ if(g.length&&h[0]-g[g.length-1][0]>9) fl(); g.push(h); } fl(); }
+  /* ③ 信号のある所(2026-12 利用者指示「ほかの交差点の信号も」):車線が通る交差部の面(と、駅前広場の口の信号の停止線の間)を、交わる車線が無くても交差部にする。
+     s0=停止線・e=交差部と、その先の横断歩道を抜けた所。車線の始まりから停止線まで車1台も入らない所は、入り直した車がもう交差部の中なので省く */
+  const NODES=SIGNAL.nodes.filter(n=>SIGNAL.lamps.some(l=>l.node===n));                 // 灯の立った交差部だけ
+  const stopQ=(L,q0)=>{ let st=q0; for(const m of ROAD_MARKS.stop) for(let q=q0-25;q<q0;q+=0.5){ const p=ptAt(L,q); if(Math.hypot(p.x-m.x,p.z-m.z)<2.2){ st=Math.min(st,q-0.6); break; } } return st; };
+  RD_LANES.forEach((L,i)=>{ const R=RL(L);
+    for(const n of NODES){ const B=n.X.bb; let a=null, b=null; for(let q=0;q<=R;q+=0.5){ const p=ptAt(L,q); if(p.x<B[0]||p.x>B[1]||p.z<B[2]||p.z>B[3]||polyDist(n.X.P,p.x,p.z)>=0) continue; if(a===null) a=q; b=q; }
+      if(a===null) continue; const s0=stopQ(L,a-1); if(s0<5.5) continue;
+      let e=b+1; for(let q=b;q<b+6;q+=0.5){ const p=ptAt(L,q); if(ROAD_MARKS.bars.some(m=>Math.abs(m.x-p.x)<1.2&&Math.abs(m.z-p.z)<1.2)) e=q+2; }
+      raw[i].push({s:s0,s0:s0,e:e,o:null,node:n}); }
+    for(const P of ROAD_MARKS.plaza){ const Q=[]; for(const m of P.stops) if(m.k.startsWith('計画の道路')){ let w=null; for(let q=0;q<=R;q+=0.5){ const p=ptAt(L,q), d=Math.hypot(p.x-m.x,p.z-m.z); if(d<6&&(!w||d<w[0])) w=[d,q]; } if(w) Q.push(w[1]); }
+      if(Q.length===2&&Math.min(...Q)>5.5&&P.node) raw[i].push({s:Math.min(...Q)-0.6,s0:Math.min(...Q)-0.6,e:Math.max(...Q)+1,o:null,node:P.node}); } });
+  const sigOf=(L,q,n)=>{ if(n.g!==undefined) return {kind:'G',ph:n.ph,g:n.g}; const p=ptAt(L,q);      // その向きの組。こちらを向く灯があれば、その灯の組
+    const h=SIGNAL.lamps.find(l=>l.kind==='G'&&l.node===n&&l.fx*p.fx+l.fz*p.fz<-0.7); return {kind:'G',ph:n.ph,g:h?h.g:(Math.abs(p.fx*n.ref[0]+p.fz*n.ref[1])>0.707?0:1)}; };
   RD_LANES.forEach((L,i)=>{ L.z=[]; if(!raw[i].length) return; const R=RL(L);
-    // ③ 停止線(車線の上・範囲の手前 25m 以内)と、こちらを向く青の灯(範囲の始まりから 40m 以内)
-    for(const r of raw[i]){ let st=r.s; for(const m of ROAD_MARKS.stop) for(let q=r.s-25;q<r.s;q+=0.5){ const p=ptAt(L,q); if(Math.hypot(p.x-m.x,p.z-m.z)<2.2){ st=Math.min(st,q-0.6); break; } }
-      const p=ptAt(L,r.s); let b=null; for(const h of SIGNAL.lamps){ if(h.kind!=='G'||h.fx*p.fx+h.fz*p.fz>-0.7) continue; const d=Math.hypot(h.x-p.x,h.z-p.z); if(d<40&&(!b||d<b[0])) b=[d,h]; }
-      r.s0=st; if(b) r.sig={kind:'G',ph:b[1].ph,g:b[1].g}; }
+    // 交わる車線の範囲にも、停止線と、こちらを向く青の灯(範囲の始まりから 40m 以内)の交差部
+    for(const r of raw[i]){ if(r.node) continue; r.s0=stopQ(L,r.s);
+      const p=ptAt(L,r.s); let b=null; for(const h of SIGNAL.lamps){ if(h.kind!=='G'||!h.node||h.fx*p.fx+h.fz*p.fz>-0.7) continue; const d=Math.hypot(h.x-p.x,h.z-p.z); if(d<40&&(!b||d<b[0])) b=[d,h]; }
+      if(b) r.node=b[1].node; }
     raw[i].sort((a,b)=>a.s0-b.s0);
-    for(const r of raw[i]){ const t=L.z[L.z.length-1]; if(t&&r.s0-t.e<12.5){ t.e=Math.max(t.e,r.e); t.r.push(r); if(!t.sig) t.sig=r.sig; } else L.z.push({L:L,s:r.s0,e:r.e,r:[r],sig:r.sig||null,H:[],cf:[]}); }
+    for(const r of raw[i]){ const t=L.z[L.z.length-1]; if(t&&r.s0-t.e<12.5){ t.e=Math.max(t.e,r.e); t.r.push(r); } else L.z.push({L:L,s:r.s0,e:r.e,r:[r],sig:null,H:[],cf:[]}); }
     if(L.z.length>1){ const a=L.z[0], b=L.z[L.z.length-1]; if(a.s+R-b.e<12.5){ L.z.shift(); b.e=Math.max(b.e,a.e+R); for(const r of a.r){ r.e+=R; b.r.push(r); } } }     // 端をまたぐ
     for(const z of L.z){ z.len=z.e-z.s; for(const r of z.r){ r.z=z; r.off=r.e-z.s; } z.s=ringMod(z.s,R); CROSS.zones.push(z); } });
-  for(const z of CROSS.zones) if(!z.sig){ const o=z.r.map(r=>r.o.z.sig).find(Boolean); if(o) z.sig={kind:'G',ph:o.ph,g:1-o.g}; }      // こちら向きの灯が無い車線は、交わる側の信号の反対の組に従う
-  for(const z of CROSS.zones) for(const r of z.r) z.cf.push({z:r.o.z,e:r.o.off});           // 交わる相手の交差部と、触れ得る範囲の終わり
+  /* 線路に並ぶ幹線(甲州街道など)の信号は、道に沿って同じ時刻にそろえる(実際の幹線の系統制御を簡単にした物。推定)。幹線の向きが組0 */
+  { const SET=new Map();
+    for(const L of RD_LANES){ if(L.kind!=='並') continue; const A=L.z.flatMap(z=>z.r).filter(r=>r.node&&r.node.ref); if(!A.length) continue;
+      const o=A.find(r=>SET.has(r.node)), ph=o?SET.get(o.node):A[0].node.ph;
+      for(const r of A){ const n=r.node; if(SET.has(n)) continue; SET.set(n,ph); const p=ptAt(L,Math.max(0,r.s)); n.ph=ph; n.ref=[p.fx,p.fz];
+        for(const l of SIGNAL.lamps) if(l.node===n){ l.ph=ph; l.g=Math.abs(l.n[0]*p.fx+l.n[1]*p.fz)>0.707?0:1; } } }
+    CROSS.line=SET.size; }
+  /* 1つにまとめた交差部に信号が2つ以上あるときは、同じ時刻・同じ向きの組にそろえる(最初の信号を青で入った車が、次の信号を赤で通らないように)。灯の色も一緒に変わる */
+  { const up=new Map(), root=n=>{ while(up.has(n)) n=up.get(n); return n; };
+    for(const z of CROSS.zones){ const N=[...new Set(z.r.map(r=>r.node).filter(Boolean))]; for(let k=1;k<N.length;k++){ let a=root(N[0]), b=root(N[k]); if(a!==b){ if(b.g!==undefined) [a,b]=[b,a]; if(b.g===undefined){ up.set(b,a); CROSS.sync=(CROSS.sync||0)+1; } } } }
+    for(const n of NODES){ const m=root(n); if(m===n) continue; n.ph=m.ph; if(m.ref) n.ref=m.ref;
+      for(const l of SIGNAL.lamps) if(l.node===n){ l.ph=m.ph; if(m.ref) l.g=Math.abs(l.n[0]*m.ref[0]+l.n[1]*m.ref[1])>0.707?0:1; } }
+    for(const z of CROSS.zones){ const r=z.r.find(r=>r.node); if(r) z.sig=sigOf(z.L,r.s,r.node); } }
+  for(const z of CROSS.zones) if(!z.sig){ const o=z.r.map(r=>r.o&&r.o.z.sig).find(Boolean); if(o) z.sig={kind:'G',ph:o.ph,g:1-o.g}; }      // こちら向きの灯が無い車線は、交わる側の信号の反対の組に従う
+  for(const z of CROSS.zones) for(const r of z.r) if(r.o) z.cf.push({z:r.o.z,e:r.o.off});           // 交わる相手の交差部と、触れ得る範囲の終わり
+  for(const L of RD_LANES) L.sig=L.z.some(z=>z.sig);
   // 初めに交差部の中にいる車は、手前の空きへ下げる(台数は変えない)
-  for(const L of RD_LANES){ if(!L.z.length) continue; const R=RL(L), A=RD_CARS.filter(c=>c.lane===L), OK=[];
-    const inZ=(p,h)=>L.z.some(z=>{ const d=ringMod(p-z.s+h+0.3,R); return d<z.len+2*h+0.6; }), hit=(p,h)=>OK.some(k=>{ const d=ringMod(p-ringPos(k),R); return Math.min(d,R-d)<h+k.L/2+2.1; });
-    for(const c of A){ c.hold=[]; c.adv=0; c.w=0; }
-    for(const c of A) if(!inZ(ringPos(c),c.L/2)) OK.push(c);
-    for(const c of A){ if(OK.includes(c)) continue; const p0=ringPos(c), h=c.L/2; let p=null; for(let d=0;d<R;d+=0.5){ const q=ringMod(p0-d,R); if(!inZ(q,h)&&!hit(q,h)){ p=q; break; } }
-      if(p===null){ CROSS.full=(CROSS.full||0)+1; continue; } c.u=L.dir>0?L.L0+p:L.L1-p; c.v=0; OK.push(c); CROSS.moved++; } }
+  { const inZ=(L,p,h)=>L.z.some(z=>ringMod(p-z.s+h+0.3,RL(L))<z.len+2*h+0.6), REST=[];
+    const hit=(L,p,h,OK)=>OK.some(k=>{ const d=ringMod(p-ringPos(k),RL(L)); return Math.min(d,RL(L)-d)<h+k.L/2+2.1; });
+    const slot=(L,p0,h,OK)=>{ for(let d=0;d<RL(L);d+=0.5){ const p=ringMod(p0-d,RL(L)); if(!inZ(L,p,h)&&!hit(L,p,h,OK)) return p; } return null; };
+    const set=(c,L,p)=>{ c.lane=L; c.u=L.dir>0?L.L0+p:L.L1-p; c.v=0; if(!L.heavy) c.v0=Math.max(c.v0,8); c.hold=[]; c.adv=0; c.w=0; CROSS.moved++; };
+    /* 詰め込みの上限:交差部の外の長さに対する、車の長さ+車間 2.5m の合計の割合。短い区間が全部埋まると、輪の全員が前の空きを待って永久に動けなくなる
+       (198m に 11台の環七などで起きた)。区間の少ない短い車線ほど厳しくする */
+    const LIM=L=>(RL(L)<400?0.60:0.72)*(RL(L)-L.z.reduce((a,z)=>a+z.len,0)), load=A=>A.reduce((a,c)=>a+c.L+2.5,0);
+    for(const L of RD_LANES){ if(!L.z.length) continue; const A=RD_CARS.filter(c=>c.lane===L), OK=[];
+      while(A.length>1&&load(A)>LIM(L)) REST.push(A.pop());
+      for(const c of A){ c.hold=[]; c.adv=0; c.w=0; if(!inZ(L,ringPos(c),c.L/2)) OK.push(c); }
+      for(const c of A){ if(OK.includes(c)) continue; const p=slot(L,ringPos(c),c.L/2,OK); if(p===null) REST.push(c); else { set(c,L,p); OK.push(c); } } }
+    // 車線に入りきらない車は、余裕のある幹線か放射第23号線の、長さあたりの車が少ない車線から順に空きを探して移す(台数は変えない)
+    for(const c of REST){ const on=L=>RD_CARS.filter(k=>k!==c&&k.lane===L&&!REST.includes(k)), W=RD_LANES.filter(L=>L.kind==='放23'||L.kind==='並'&&load(on(L))+c.L+2.5<=LIM(L)).sort((p,q)=>on(p).length/RL(p)-on(q).length/RL(q));
+      let ok=false; for(const L of W){ const p=slot(L,RL(L)*0.5,c.L/2,on(L)); if(p!==null){ set(c,L,p); ok=true; CROSS.shift=(CROSS.shift||0)+1; REST[REST.indexOf(c)]=null; break; } }
+      if(!ok) CROSS.full=(CROSS.full||0)+1; } }
 }
 const _sgM=new THREE.Matrix4(), _sgQ=new THREE.Quaternion(), _sgE=new THREE.Euler(), _sgV=new THREE.Vector3(), _sgS=new THREE.Vector3(1,1,1), _sgC=new THREE.Color();
 function sigDraw(){

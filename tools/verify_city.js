@@ -20,7 +20,7 @@ const X = require('./stub_three')(path,
   'K8GEO:K8GEO,XM_WHL:XM_WHL,K10:K10,K30:K30,' +
   'GAUGE_INO:GAUGE_INO,GAUGE_SETA:GAUGE_SETA,RAIL_W:RAIL_W,prjXY:prjXY,frame:frame,' +
   'VIA_COLS:VIA_COLS,EXPY:EXPY,railY:railY,DECK_END:DECK_END,ROADS_PL:ROADS_PL,CITY_LODS:CITY_LODS,' +
-  'CROSS:CROSS,CARLAMP_AT:CARLAMP_AT,CARGLOW_GEO:CARGLOW_GEO,M_CARGLOW:M_CARGLOW,signalLit:signalLit,RDT:()=>RD_T,CARHI:CARHI,VEH:VEH,BUS_BAND:ROADGEO.bus.band,RD_CARS:(typeof RD_CARS!=="undefined"?RD_CARS:[]),RD_LANES:(typeof RD_LANES!=="undefined"?RD_LANES:[]),' +
+  'CROSS:CROSS,SIGNAL:SIGNAL,ROAD_MARKS_:ROAD_MARKS,CARLAMP_AT:CARLAMP_AT,CARGLOW_GEO:CARGLOW_GEO,M_CARGLOW:M_CARGLOW,signalLit:signalLit,RDT:()=>RD_T,CARHI:CARHI,VEH:VEH,BUS_BAND:ROADGEO.bus.band,RD_CARS:(typeof RD_CARS!=="undefined"?RD_CARS:[]),RD_LANES:(typeof RD_LANES!=="undefined"?RD_LANES:[]),' +
   'stepRoadCars:(typeof stepRoadCars!=="undefined"?stepRoadCars:()=>{}),carsDraw:carsDraw,camera:camera,' +
   'PEDS:(typeof PEDS!=="undefined"?PEDS:[]),SIDEWALKS:(typeof SIDEWALKS!=="undefined"?SIDEWALKS:[]),pedPos:(typeof pedPos!=="undefined"?pedPos:null),' +
   'stepPeds:(typeof stepPeds!=="undefined"?stepPeds:()=>{}),KANPACHI_X:KANPACHI_X,' +
@@ -1808,9 +1808,10 @@ if (X.ROADS_PL.length) {
     if (C.some((c) => K.indexOf(c.kind) < 0)) e = e || '知らない車種 ' + C.find((c) => K.indexOf(c.kind) < 0).kind;
     // いちばん混んだ所(42m の内の車が多い車)のそばに立って数える
     const PS = C.map((c) => c.lane.pos(c.u)); let bi = 0, bn = 0; PS.forEach((p, i) => { const n = PS.filter((q) => Math.hypot(q.x - p.x, q.z - p.z) < REF_V.R - 6).length; if (n > bn) { bn = n; bi = i; } });
-    X.camera.position.set(PS[bi].x, X.terH(PS[bi].x, PS[bi].z) + 1.6, PS[bi].z); X.carsDraw();
+    const cy = X.terH(PS[bi].x, PS[bi].z) + 1.6; X.camera.position.set(PS[bi].x, cy, PS[bi].z); X.camera.lookAt(PS[bi].x + PS[bi].fx * 10, cy, PS[bi].z + PS[bi].fz * 10); X.carsDraw();
+    bn = PS.filter((q) => { const dx = q.x - PS[bi].x, dz = q.z - PS[bi].z; return Math.hypot(dx, dz) < REF_V.R - 6 && dx * PS[bi].fx + dz * PS[bi].fz >= 0; }).length;     // カメラの前の車だけ(後ろの車は写らないので細かくしない)
     const nH = K.reduce((a, k) => a + X.CARHI.pool[k].im[0].count, 0), nN = K.reduce((a, k) => a + C.meshesNear[k].count, 0), nF = K.reduce((a, k) => a + M[k].count, 0), nD = C.filter((c) => c.mi >= 0).length;
-    if (nH !== Math.min(REF_V.MAX, bn) && !(bn < REF_V.MAX && nH >= bn && nH <= REF_V.MAX)) e = e || 'すぐ近くの形 ' + nH + '台(42m の内 ' + bn + '台)';
+    if (nH !== Math.min(REF_V.MAX, bn) && !(bn < REF_V.MAX && nH >= bn && nH <= REF_V.MAX)) e = e || 'すぐ近くの形 ' + nH + '台(前の 36m の内 ' + bn + '台)';
     if (nH + nN + nF !== nD) e = e || '3段階の合計 ' + (nH + nN + nF) + ' ≠ 描く車 ' + nD;
     const B = X.BUS_BAND.slice().sort((a, b) => a[0] - b[0]), rgb = (h) => [h >> 16 & 255, h >> 8 & 255, h & 255], r = rgb(B[0][2]), n = rgb(B[1][2]);
     if (!(B.length === 2 && r[0] > 150 && r[1] < 80 && r[2] < 90 && n[2] > n[0] && n[2] > n[1] && n[0] < 80)) e = e || 'バスの帯の色';
@@ -1891,6 +1892,24 @@ if (X.ROADS_PL.length) {
     const nP = X.CROSS.pass - p0;
     ok('交差点で車が重ならない', nO === 0 && red === 0 && stuck <= REF_X.STUCK && nP >= REF_X.PASS && Zs.length >= 6 && !X.CROSS.full, '10分間:違う車線の車体が重ならない・赤で停止線を越えない・3分を超えて止まらない・100台以上が通る',
       '重なり ' + nO + (at ? '(' + at + ')' : '') + '・赤で越えた ' + red + '・最長の停止 ' + stuck.toFixed(0) + '秒・通った ' + nP + '台・交差部 ' + Zs.length); }
+  /* 信号に従う所(2026-12 利用者指示「街灯と信号も直す」)。検証側で、車線が信号のある交差部の面(柱の登録簿 ROAD_MARKS.signals の X)を通る所を数え、
+     ・その全部が、停止線で待つ交差部に入っている(車線の始まりから 14m 以内は除く=入り直した車がもう中にいる)
+     ・こちらを向く青の灯と、車の従う信号が、60秒のどの時刻でも同じ
+     ・線路に並ぶ幹線の信号は、隣の信号と同じ時刻に変わる(7割以上) */
+  { let e = null, n = 0, nL = 0, same = 0, pairs = 0; const XS = [...new Set(X.ROAD_MARKS_.signals.map((q) => q.X))];
+    for (const L of X.RD_LANES) { const R = L.L1 - L.L0, at = (q) => L.pos(L.dir > 0 ? L.L0 + q : L.L1 - q), on = [];
+      for (const P of XS) { let a = null; for (let q = 0; q <= R && a === null; q += 0.5) { const p = at(q); if (p.x >= P.bb[0] && p.x <= P.bb[1] && p.z >= P.bb[2] && p.z <= P.bb[3] && inPoly(P.P, p.x, p.z)) a = q; }
+        if (a === null || a < 14) continue; n++;
+        const z = (L.z || []).find((q) => { const d = (((a - q.s) % R) + R) % R; return d <= q.len; }); if (!z || !z.sig) { e = e || L.kind + '(' + at(a).x.toFixed(0) + ',' + at(a).z.toFixed(0) + ') の信号で止まらない'; continue; }
+        on.push([a, z.sig.ph + (z.sig.g ? 30 : 0)]);
+        const p = at(a); for (const l of X.SIGNAL.lamps) if (l.kind === 'G' && l.node && l.node.X === P && l.fx * p.fx + l.fz * p.fz < -0.8) { nL++;
+          for (let t = 0; t < 60; t += 1.3) if (X.signalLit(l, t) !== X.signalLit(z.sig, t)) { e = e || '灯の色と車の従う信号が違う (' + p.x.toFixed(0) + ',' + p.z.toFixed(0) + ')'; break; } } }
+      if (L.kind === '並') { on.sort((a, b) => a[0] - b[0]); for (let i = 1; i < on.length; i++) { pairs++; if (Math.abs(on[i][1] - on[i - 1][1]) % 60 < 0.01) same++; } } }
+    ok('車が信号に従う', e === null && n >= 60 && nL >= 30 && same >= 0.7 * pairs, '信号のある交差部 60か所以上の全部で停止線で待つ・見える灯と同じ・幹線は隣と同じ時刻', e || n + 'か所・向く灯 ' + nL + '・同じ時刻 ' + same + '/' + pairs); }
+  { let h = null; X.scene.traverse((o) => { if (o.name === '街灯のにじみ') h = o; }); let e = h ? null : '無い';
+    if (h) { const g = h.geometry, sh = { uniforms: {}, vertexShader: '#include <project_vertex>\n', fragmentShader: '#include <color_fragment>\n' }; h.material.onBeforeCompile(sh);
+      if (g.index.count !== 6 || !g.attributes.aG) e = '板1枚でない'; if (!/1\.-r/.test(sh.fragmentShader) || !/mvPosition\.xy\+=aG/.test(sh.vertexShader)) e = e || '縁で消える板でない'; if (h.frustumCulled !== false || h.mats.length < 200) e = e || '数 ' + h.mats.length; }
+    ok('街灯のにじみ', e === null, '灯1つに板1枚(カメラを向く・縁で消える)・200基以上', e || h.mats.length + '基'); }
   /* 夜の灯火のにじみ(2026-12 利用者指示「灯火のひし形を直す」):灯1つに板1枚(カメラを向く・縁で消える)。位置は車種の灯の高さ・灯の芯は遠い車だけ */
   { let e = null; const g = X.CARGLOW_GEO, t = (g.index ? g.index.count : g.attributes.position.array.length / 3) / 3, sh = { uniforms: {}, vertexShader: '#include <begin_vertex>\n#include <project_vertex>\n', fragmentShader: '#include <color_fragment>\n' };
     if (t !== 8 || !g.attributes.aG) e = '板の数 ' + t; X.M_CARGLOW.onBeforeCompile(sh);
