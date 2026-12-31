@@ -12882,8 +12882,23 @@ function carLampGeo(r,kF,kR){
   for(const s of[-1,1]){ oct(2.22,0.69,s*0.65,0xfff4dc,kF); oct(-2.22,0.69,s*0.65,0xff2a1c,kR); }
   return facesGeo(P,N,I,Cc);
 }
-const CARLAMP_GEO=carLampGeo(0.12,1,1), CARGLOW_GEO=carLampGeo(0.7,0.35,0.30);
-const M_CARGLOW=mkMat('MeshBasicMaterial',{vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});
+const CARLAMP_GEO=carLampGeo(0.12,1,1);
+/* 暈け:灯1つに板1枚。頂点シェーダで板をカメラへ向け、画素シェーダで中心から縁へ消す(以前は大きな八面体で、近くの車でひし形がそのまま見えた。2026-12 利用者指示)。
+   aG=(板の隅 x,y・灯の向き +1=前 −1=後ろ)、aL=車ごとの灯の位置(前の高さ・前の横・後ろの高さ・後ろの横。車種の形から CARLAMP_AT が読む)。灯の裏側から見るときは消す(車体の陰の灯が透けないように) */
+const CARLAMP_AT={}, CARGLOW_R=0.75, CARGLOW_GEO=(()=>{ const P=[],N=[],Cc=[],G=[],I=[],col=new THREE.Color();
+  for(const e of[1,-1]) for(const s of[-1,1]){ const v=P.length/3; setSrgb(col,e>0?0xfff4dc:0xff2a1c);
+    for(const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,1]]){ P.push(e*2.22,0,s); N.push(0,1,0); Cc.push(col.r,col.g,col.b); G.push(a,b,e); }
+    I.push(v,v+1,v+2,v,v+2,v+3); }
+  const g=facesGeo(P,N,I,Cc); g.setAttribute('aG',new THREE.Float32BufferAttribute(G,3)); return g; })();
+const M_CARGLOW=mkMat('MeshBasicMaterial',{vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,fog:false});
+M_CARGLOW.onBeforeCompile=sh=>{
+  sh.vertexShader='attribute vec3 aG; attribute vec4 aL; varying vec3 vG;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n { vec2 l=aG.z>0.?aL.xy:aL.zw; transformed.y=l.x; transformed.z*=l.y; }').replace('#include <project_vertex>',
+    '#include <project_vertex>\n { vec3 ax=normalize(mat3(modelViewMatrix)*mat3(instanceMatrix)*vec3(aG.z,0.,0.)), to=normalize(-mvPosition.xyz);\n'+
+    '  vG=vec3(aG.xy,smoothstep(-.05,.45,dot(ax,to))); mvPosition.xyz+=to*.25; mvPosition.xy+=aG.xy*'+CARGLOW_R.toFixed(2)+'; gl_Position=projectionMatrix*mvPosition; }');   // to*.25=車体の面から手前へ出す
+  sh.fragmentShader='varying vec3 vG;\n'+sh.fragmentShader.replace('#include <color_fragment>',
+    '#include <color_fragment>\n { float r=length(vG.xy), k=max(0.,1.-r); diffuseColor.rgb*=(.55*k*k*k+.9*exp(-r*r*38.))*vG.z*step(r,1.); }');
+};
+M_CARGLOW.customProgramCacheKey=()=>'carglow3';
 /* 車線(2026-10-12 利用者指示で作り直し):
    ・車と歩く人は線路から 100m 以内だけ(それより先は描かない。ROAD_NEAR)。線路を横切る道路の車線は |off|≦100 の所まで
    ・線路に並ぶ幹線(PLATEAU の幹線の道路区域が線路から 6〜100m に 60m 以上続く所。甲州街道・井の頭通り)にも車線
@@ -13085,6 +13100,10 @@ const ROAD_NEAR=100;             // 車と人を描く線路からの距離[m](2
     imN.count=0; RD_CARS.meshes[k]=im; RD_CARS.meshesNear[k]=imN; }
   const im=Object.values(RD_CARS.meshes)[0];
   const lm=new THREE.InstancedMesh(CARLAMP_GEO,M_CARLAMP,Math.max(1,RD_CARS.length)), gm=new THREE.InstancedMesh(CARGLOW_GEO,M_CARGLOW,Math.max(1,RD_CARS.length));
+  gm.geometry.setAttribute('aL',new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1,RD_CARS.length)*4),4));
+  // 車種ごとの灯の位置:細かい形の、部品の番号 14(前照灯)・15(尾灯)の頂点の平均
+  for(const k in VEH){ const g=VEH[k].geo.attributes, p=g.position.array, q=g.aK.array, at=n=>{ let y=0,z=0,m=0; for(let i=0;i<p.length/3;i++) if(q[4*i+3]===n&&Math.abs(p[3*i+2])>0.3){ y+=p[3*i+1]; z+=Math.abs(p[3*i+2]); m++; } return m?[y/m,z/m]:[0.69,0.65]; };
+    CARLAMP_AT[k]=at(14).concat(at(15)); }
   lm.frustumCulled=false; gm.frustumCulled=false; lm.name='自動車の灯火'; gm.name='自動車の灯火の暈け';
   lm.visible=false; gm.visible=false; lm.count=RD_CARS.length; gm.count=RD_CARS.length;
   scene.add(lm); scene.add(gm);
@@ -13094,33 +13113,69 @@ const ROAD_NEAR=100;             // 車と人を描く線路からの距離[m](2
 }
 const _cM=new THREE.Matrix4(), _cQ=new THREE.Quaternion(), _cE=new THREE.Euler(), _cV=new THREE.Vector3(), _cS=new THREE.Vector3(), _cC=new THREE.Color();
 let RD_T=0;
+const CROSS={zones:[],dup:0,moved:0,pass:0};      // 車線の交差部の登録簿(作るのは信号の後=10c章の終わり)
 function roadCarPos(c){ return c.lane.pos(c.u); }   // 車の位置(世界座標)と向き(進行方向)
+/* 1歩進める。交差部(l.z。下の CROSS が作る)の手前では、次の全部を満たすまで停止線で待つ:
+     ・その向きの信号が青(信号の無い所は見ない)・交わる車線の車が触れ得る範囲に残っていない・渡りきった先に自分が入る空きがある
+   中で止まる車が無いので、交わる車どうしは重ならず、にらみ合いも起きない。同時に来たら、長く待っている車が先 */
+const CAR_DEC=3.0, CAR_ACC=2.0;                             // 停止線の手前の減速・発進の加速[m/s²](一般的な値の推定)
+const ringPos=c=>{ const L=c.lane; return L.dir>0?c.u-L.L0:L.L1-c.u; };          // 進む向きに測った、輪の上の位置 0〜R
+const ringMod=(x,R)=>((x%R)+R)%R;
+const zoneOff=(c,z)=>{ const R=c.lane.L1-c.lane.L0, d=ringMod(ringPos(c)-z.s,R); return d>R-40?d-R:d; };   // 交差部の始まりから測った車の中心
+const zoneBusy=o=>o.z.H.some(c=>zoneOff(c,o.z)-c.L/2<o.e);       // 交わる交差部に、触れ得る範囲(終わり o.e)をまだ抜けていない車がいるか
 function stepRoadCars(dt){
   const lm=RD_CARS.lamps, gm=RD_CARS.glow; if(!lm) return;
+  const m=Math.max(1,Math.ceil(dt/0.15)); for(let k=0;k<m;k++) stepRoadCars1(dt/m);      // 粗い刻みでも停止線を越えないように
+  carsDraw();
+}
+function stepRoadCars1(dt){
   RD_T+=dt;
   // 車線ごとに、輪の上の次の車(前の車)との間を見て進む。渋滞の車線は速さが波のように変わる(進んでは止まる)
   const byLane=new Map(); for(const c of RD_CARS){ let a=byLane.get(c.lane); if(!a){a=[];byLane.set(c.lane,a);} a.push(c); }
+  const REQ=[];                                                  // 交差部へ入りたい車
   for(const [L,A] of byLane){
-    const R=L.L1-L.L0, pos=c=>L.dir>0?c.u-L.L0:L.L1-c.u;           // 進む向きに測った位置 0〜R
-    A.sort((p,q)=>pos(p)-pos(q));
-    for(let i=0;i<A.length;i++){
-      const c=A[i], f=A[(i+1)%A.length];
-      let gap=(pos(f)-pos(c)+R)%R; if(A.length===1) gap=R;
-      gap-=(c.L+f.L)/2;
-      const vt=L.heavy?c.v0*Math.max(0,Math.sin(0.35*RD_T+c.ph*0.15-pos(c)*0.04)*0.8+0.45):c.v0;
-      c.v=Math.max(0,Math.min(vt,(gap-2.0)/1.0));
-      c.u+=L.dir*c.v*dt;
-      if(c.u>L.L1) c.u=L.L0+(c.u-L.L1); else if(c.u<L.L0) c.u=L.L1-(L.L0-c.u);   // 端で反対の端から入り直す
+    const R=L.L1-L.L0; A.sort((p,q)=>ringPos(p)-ringPos(q));
+    if(L.z&&L.z.length) for(let i=0;i<A.length;i++){
+      const c=A[i], f=A[(i+1)%A.length], fr=ringPos(c)+c.L/2;
+      const gap=(A.length===1?R:ringMod(ringPos(f)-ringPos(c),R))-(c.L+f.L)/2;
+      // 次の交差部 z までと、その次の交差部まで(先頭から)
+      let z=null, dz=1e9, d2=1e9;
+      for(const q of L.z){ if(c.hold.includes(q)) continue; let d=ringMod(q.s-fr,R); if(d>R-1) d=0; if(d<dz){ d2=dz; dz=d; z=q; } else if(d<d2) d2=d; }
+      for(const q of L.z) if(q!==z) d2=Math.min(d2,dz+ringMod(q.s-(z?z.s:0),R)); if(L.z.length===1) d2=dz+R;
+      c.stop=z?dz-0.3:1e9;
+      if(!z||dz>c.v*c.v/(2*CAR_DEC)+4){ c.w=0; continue; }
+      if(!c.w) c.w=RD_T;
+      const go=!z.sig||(signalLit(z.sig,RD_T)&&(c.v>3||signalLit(z.sig,RD_T+2)));
+      const adv=Math.min(gap+f.adv-2.0,d2-0.3), need=dz+z.len+c.L+0.5;       // f.adv=前の車が必ず進む距離
+      if(go&&adv>=need) REQ.push({c:c,z:z,need:need});
     }
   }
-  carsDraw();
+  if(REQ.length){ REQ.sort((a,b)=>a.c.w-b.c.w); const wait=new Set();
+    for(const q of REQ){ if(q.z.cf.some(o=>wait.has(o.z)||zoneBusy(o))){ wait.add(q.z); continue; }      // 先に待っている車の道はふさがない
+      q.z.H.push(q.c); q.c.hold.push(q.z); q.c.adv=q.need; q.c.stop=1e9; q.c.w=0; CROSS.pass++; } }
+  for(const [L,A] of byLane){
+    const R=L.L1-L.L0;
+    for(let i=0;i<A.length;i++){
+      const c=A[i], f=A[(i+1)%A.length];
+      let gap=ringMod(ringPos(f)-ringPos(c),R); if(A.length===1) gap=R;
+      gap-=(c.L+f.L)/2;
+      let vt=L.heavy?c.v0*Math.max(0,Math.sin(0.35*RD_T+c.ph*0.15-ringPos(c)*0.04)*0.8+0.45):c.v0;
+      if(c.hold&&c.hold.length) vt=Math.max(vt,2.5);             // 交差部の中では止まらない
+      const st=c.stop===undefined?1e9:Math.max(0,c.stop);
+      c.v=Math.max(0,Math.min(vt,(gap-2.0)/1.0,Math.sqrt(2*CAR_DEC*st),L.z&&L.z.length?c.v+CAR_ACC*dt:1e9));
+      const d=Math.min(c.v*dt,st);
+      c.u+=L.dir*d; if(c.adv) c.adv=Math.max(0,c.adv-d);
+      if(c.u>L.L1) c.u=L.L0+(c.u-L.L1); else if(c.u<L.L0) c.u=L.L1-(L.L0-c.u);   // 端で反対の端から入り直す
+      if(c.hold) for(let k=c.hold.length-1;k>=0;k--){ const z=c.hold[k]; if(zoneOff(c,z)-c.L/2>z.len){ c.hold.splice(k,1); z.H.splice(z.H.indexOf(c),1); } }
+    }
+  }
 }
 /* 描く車だけをインスタンスへ書く(描く直前の今のカメラから CAR_DRAW 以内。lodStruct からも呼ぶ)。車は動くので
    インスタンスの外接球で間引けず、全台を毎回描いていた。インスタンスの番号は毎回詰め直す(色も書き直す) */
 const CAR_DRAW=300;
 function carsDraw(all){                       // all:距離によらず全台(検証用)
   const lm=RD_CARS.lamps, gm=RD_CARS.glow; if(!lm) return;
-  const cp=camera.position, n={}; let nl=0;
+  const cp=camera.position, n={}; let nl=0, nf=0;
   // カメラが描く距離より高い(全体俯瞰など)なら1台も描かない。位置の計算と行列の書き込みを省く
   if(!all&&cp.y>CAR_DRAW*LOD_STRUCT+ROAD_Y[1]){
     if(RD_CARS.drawn){ for(const k in RD_CARS.meshes){ RD_CARS.meshes[k].count=0; RD_CARS.meshesNear[k].count=0; } lm.count=0; gm.count=0; RD_CARS.drawn=false; }
@@ -13146,12 +13201,12 @@ function carsDraw(all){                       // all:距離によらず全台(�
     const up=cp.y-_cV.y>6, fr=(p.x-cp.x)*_hiD.x+(_cV.y-cp.y)*_hiD.y+(p.z-cp.z)*_hiD.z>-c.L;     // fr=カメラの前(後ろの車は写らないので細かくしない)
     if(near&&!all&&!IS_MOBILE&&fr&&d3<(up?CAR_HI_UP:CAR_HI)&&nHi<CAR_HI_MAX&&CARHI.put(CARHI.get(c.kind),_cM,c.kind==='bus'?0xffffff:c.c)) nHi++;
     else if(near){ const iN=RD_CARS.meshesNear[c.kind], jn=nN[c.kind]++; iN.setMatrixAt(jn,_cM); iN.setColorAt(jn,_cC); }
-    _cS.set(c.L/4.44,1,1); _cM.compose(_cV,_cQ,_cS); lm.setMatrixAt(nl,_cM); gm.setMatrixAt(nl,_cM); nl++;
+    _cS.set(c.L/4.44,1,1); _cM.compose(_cV,_cQ,_cS); gm.setMatrixAt(nl,_cM); gm.geometry.attributes.aL.array.set(CARLAMP_AT[c.kind],nl*4); if(!near){ lm.setMatrixAt(nl,_cM); nf=nl+1; } nl++;     // 灯の芯は遠い車だけ(近い形は車体の灯が光る。遠い車が先に並ぶ)
   }
   for(const k in RD_CARS.meshes){ const im=RD_CARS.meshes[k]; im.count=far[k]; im.instanceMatrix.needsUpdate=true; if(im.instanceColor) im.instanceColor.needsUpdate=true;
     const iN=RD_CARS.meshesNear[k]; iN.count=nN[k]; iN.instanceMatrix.needsUpdate=true; if(iN.instanceColor) iN.instanceColor.needsUpdate=true; }
   if(!IS_MOBILE) CARHI.done();
-  lm.count=nl; gm.count=nl; lm.instanceMatrix.needsUpdate=true; gm.instanceMatrix.needsUpdate=true;
+  lm.count=nf; gm.count=nl; gm.geometry.attributes.aL.needsUpdate=true; lm.instanceMatrix.needsUpdate=true; gm.instanceMatrix.needsUpdate=true;
 }
 stepRoadCars(0);
 /* 歩道と歩く人(2026-10-12 利用者指示)。歩道は縁石の高さ 0.15m の帯(上面と両側の縁石の面)。人は歩道の上を行き来し
@@ -13545,6 +13600,51 @@ const SIG_COL={G:0x35e0b4,Y:0xffb21e,R:0xff3c30,PG:0x35e0b4,PR:0xff3c30,off:0x1b
 function signalLit(L,t){ const c=((t+L.ph+(L.g?30:0))%60+60)%60;
   if(L.kind==='G') return c<25; if(L.kind==='Y') return c>=25&&c<28; if(L.kind==='R') return c>=28;
   const pc=((c-30)%60+60)%60; if(L.kind==='PG') return pc>=2&&pc<24; return !(pc>=2&&pc<24); }
+/* ---- 車線の交差部 CROSS(2026-12 利用者指示「交差点で車どうしが重なるのを直す」。動きは stepRoadCars1)
+   ① 計画の放射第23号線の上に重なる今の道の車線は使わず、その車は放射第23号線の車線へ移す(同じ道を二重に走っていた)
+   ② 車線どうしの中心線の間が 3.5m 未満になる範囲(同じ向き・逆向きに並ぶ車線は除く)を交差部にし、間が 12.5m 未満(バスが止まれない)なら1つにまとめる
+   ③ その向きに向いた信号と、手前の停止線を対応させる。車線は輪なので、位置は輪の上で測る(端をまたぐ交差部もある) */
+{
+  const ptAt=(L,q)=>L.pos(L.dir>0?L.L0+q:L.L1-q), RL=L=>L.L1-L.L0;
+  const PL=RD_LANES.filter(L=>L.kind==='放23');
+  if(PL.length) for(let i=RD_LANES.length-1;i>=0;i--){ const L=RD_LANES[i]; if(L.kind!=='横') continue;
+    let n=0, h=0; for(let q=0;q<=RL(L);q+=4){ const p=ptAt(L,q); n++;
+      if(PL.some(M=>{ for(let u=M.L0;u<=M.L1;u+=4){ const o=M.pos(u); if(Math.hypot(o.x-p.x,o.z-p.z)<4.5&&Math.abs(o.fx*p.fx+o.fz*p.fz)>0.9) return true; } return false; })) h++; }
+    if(h<n*0.5) continue;
+    RD_LANES.splice(i,1); CROSS.dup++;
+    for(const c of RD_CARS) if(c.lane===L){                     // 同じ向きの車線の、いちばん空いている所へ
+      const p=ptAt(L,RL(L)/2), M=PL.slice().sort((a,b)=>{ const s=K=>{ let m=[1e9,0]; for(let u=K.L0;u<=K.L1;u+=4){ const o=K.pos(u), d=Math.hypot(o.x-p.x,o.z-p.z); if(d<m[0]) m=[d,o.fx*p.fx+o.fz*p.fz]; } return m[1]; }; return s(b)-s(a); })[0];
+      const Q=RD_CARS.filter(k=>k.lane===M).map(k=>k.u).sort((a,b)=>a-b); let b=[0,0]; for(let j=0;j+1<Q.length;j++) if(Q[j+1]-Q[j]>b[0]) b=[Q[j+1]-Q[j],(Q[j]+Q[j+1])/2];
+      c.lane=M; c.u=b[1]; } }
+  // ② 触れ得る範囲(端では車体がはみ出すので 6m 外まで見る)
+  const S=RD_LANES.map(L=>{ const o=[]; for(let q=-6;q<=RL(L)+6;q+=1.5){ const p=ptAt(L,q); p.q=q; if(Math.hypot(p.fx,p.fz)>0.5) o.push(p); } return o; });     // 道の端より先で向きの決まらない点は除く
+  const raw=RD_LANES.map(()=>[]);
+  for(let i=0;i<S.length;i++) for(let j=i+1;j<S.length;j++){ const H=[];
+    for(const p of S[i]) for(const q of S[j]){ const dx=q.x-p.x, dz=q.z-p.z; if(Math.abs(dx)>3.5||Math.abs(dz)>3.5||Math.hypot(dx,dz)>3.5) continue;
+      if(Math.abs(p.fx*q.fx+p.fz*q.fz)>0.94&&Math.abs(-dx*p.fz+dz*p.fx)>2.4) continue; H.push([p.q,q.q]); }
+    H.sort((a,b)=>a[0]-b[0]); let g=[];
+    const fl=()=>{ if(!g.length) return; const a={s:Math.min(...g.map(v=>v[0]))-1,e:Math.max(...g.map(v=>v[0]))+1}, b={s:Math.min(...g.map(v=>v[1]))-1,e:Math.max(...g.map(v=>v[1]))+1};
+      a.o=b; b.o=a; raw[i].push(a); raw[j].push(b); g=[]; };
+    for(const h of H){ if(g.length&&h[0]-g[g.length-1][0]>9) fl(); g.push(h); } fl(); }
+  RD_LANES.forEach((L,i)=>{ L.z=[]; if(!raw[i].length) return; const R=RL(L);
+    // ③ 停止線(車線の上・範囲の手前 25m 以内)と、こちらを向く青の灯(範囲の始まりから 40m 以内)
+    for(const r of raw[i]){ let st=r.s; for(const m of ROAD_MARKS.stop) for(let q=r.s-25;q<r.s;q+=0.5){ const p=ptAt(L,q); if(Math.hypot(p.x-m.x,p.z-m.z)<2.2){ st=Math.min(st,q-0.6); break; } }
+      const p=ptAt(L,r.s); let b=null; for(const h of SIGNAL.lamps){ if(h.kind!=='G'||h.fx*p.fx+h.fz*p.fz>-0.7) continue; const d=Math.hypot(h.x-p.x,h.z-p.z); if(d<40&&(!b||d<b[0])) b=[d,h]; }
+      r.s0=st; if(b) r.sig={kind:'G',ph:b[1].ph,g:b[1].g}; }
+    raw[i].sort((a,b)=>a.s0-b.s0);
+    for(const r of raw[i]){ const t=L.z[L.z.length-1]; if(t&&r.s0-t.e<12.5){ t.e=Math.max(t.e,r.e); t.r.push(r); if(!t.sig) t.sig=r.sig; } else L.z.push({L:L,s:r.s0,e:r.e,r:[r],sig:r.sig||null,H:[],cf:[]}); }
+    if(L.z.length>1){ const a=L.z[0], b=L.z[L.z.length-1]; if(a.s+R-b.e<12.5){ L.z.shift(); b.e=Math.max(b.e,a.e+R); for(const r of a.r){ r.e+=R; b.r.push(r); } } }     // 端をまたぐ
+    for(const z of L.z){ z.len=z.e-z.s; for(const r of z.r){ r.z=z; r.off=r.e-z.s; } z.s=ringMod(z.s,R); CROSS.zones.push(z); } });
+  for(const z of CROSS.zones) if(!z.sig){ const o=z.r.map(r=>r.o.z.sig).find(Boolean); if(o) z.sig={kind:'G',ph:o.ph,g:1-o.g}; }      // こちら向きの灯が無い車線は、交わる側の信号の反対の組に従う
+  for(const z of CROSS.zones) for(const r of z.r) z.cf.push({z:r.o.z,e:r.o.off});           // 交わる相手の交差部と、触れ得る範囲の終わり
+  // 初めに交差部の中にいる車は、手前の空きへ下げる(台数は変えない)
+  for(const L of RD_LANES){ if(!L.z.length) continue; const R=RL(L), A=RD_CARS.filter(c=>c.lane===L), OK=[];
+    const inZ=(p,h)=>L.z.some(z=>{ const d=ringMod(p-z.s+h+0.3,R); return d<z.len+2*h+0.6; }), hit=(p,h)=>OK.some(k=>{ const d=ringMod(p-ringPos(k),R); return Math.min(d,R-d)<h+k.L/2+2.1; });
+    for(const c of A){ c.hold=[]; c.adv=0; c.w=0; }
+    for(const c of A) if(!inZ(ringPos(c),c.L/2)) OK.push(c);
+    for(const c of A){ if(OK.includes(c)) continue; const p0=ringPos(c), h=c.L/2; let p=null; for(let d=0;d<R;d+=0.5){ const q=ringMod(p0-d,R); if(!inZ(q,h)&&!hit(q,h)){ p=q; break; } }
+      if(p===null){ CROSS.full=(CROSS.full||0)+1; continue; } c.u=L.dir>0?L.L0+p:L.L1-p; c.v=0; OK.push(c); CROSS.moved++; } }
+}
 const _sgM=new THREE.Matrix4(), _sgQ=new THREE.Quaternion(), _sgE=new THREE.Euler(), _sgV=new THREE.Vector3(), _sgS=new THREE.Vector3(1,1,1), _sgC=new THREE.Color();
 function sigDraw(){
   const im=SIGNAL.im; if(!im) return;

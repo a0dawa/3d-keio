@@ -20,7 +20,7 @@ const X = require('./stub_three')(path,
   'K8GEO:K8GEO,XM_WHL:XM_WHL,K10:K10,K30:K30,' +
   'GAUGE_INO:GAUGE_INO,GAUGE_SETA:GAUGE_SETA,RAIL_W:RAIL_W,prjXY:prjXY,frame:frame,' +
   'VIA_COLS:VIA_COLS,EXPY:EXPY,railY:railY,DECK_END:DECK_END,ROADS_PL:ROADS_PL,CITY_LODS:CITY_LODS,' +
-  'CARHI:CARHI,VEH:VEH,BUS_BAND:ROADGEO.bus.band,RD_CARS:(typeof RD_CARS!=="undefined"?RD_CARS:[]),RD_LANES:(typeof RD_LANES!=="undefined"?RD_LANES:[]),' +
+  'CROSS:CROSS,CARLAMP_AT:CARLAMP_AT,CARGLOW_GEO:CARGLOW_GEO,M_CARGLOW:M_CARGLOW,signalLit:signalLit,RDT:()=>RD_T,CARHI:CARHI,VEH:VEH,BUS_BAND:ROADGEO.bus.band,RD_CARS:(typeof RD_CARS!=="undefined"?RD_CARS:[]),RD_LANES:(typeof RD_LANES!=="undefined"?RD_LANES:[]),' +
   'stepRoadCars:(typeof stepRoadCars!=="undefined"?stepRoadCars:()=>{}),carsDraw:carsDraw,camera:camera,' +
   'PEDS:(typeof PEDS!=="undefined"?PEDS:[]),SIDEWALKS:(typeof SIDEWALKS!=="undefined"?SIDEWALKS:[]),pedPos:(typeof pedPos!=="undefined"?pedPos:null),' +
   'stepPeds:(typeof stepPeds!=="undefined"?stepPeds:()=>{}),KANPACHI_X:KANPACHI_X,' +
@@ -1875,6 +1875,30 @@ if (X.ROADS_PL.length) {
     ok('放射第23号線に車と人(2026-11 利用者指示)', nL === 2 && h23n >= 240 * 20 && h23bad === null && pd.length >= 20 && pOut === 0,
       '上下の車線・車 20台以上が帯の上を走る・歩く人 20人以上が帯の上(検証側の h23_ref.js の帯)',
       nL + '車線・' + (h23n / 240).toFixed(0) + '台・人 ' + pd.length + (h23bad ? '・' + h23bad : '') + (pOut ? '・帯の外の人 ' + pOut : '')); }
+  /* 交差点の車(2026-12 利用者指示「交差点で車どうしが重なるのを直す」)。10分動かして、検証側の決まり:
+     ・違う車線の車どうしの車体(長さ×幅 1.7m の向きつきの長方形)が重ならない(直す前は常に約1.5組)・赤で停止線を越えない
+     ・詰まらない:交差部のある車線の車が、どれも3分を超えて止まり続けない・交差部を 100台以上が通る */
+  { const HW = 0.85, REF_X = { STUCK: 180, PASS: 100, T: 600 }, box = (c) => { const p = c.lane.pos(c.u); return { x: p.x, z: p.z, fx: p.fx, fz: p.fz, L: c.L, l: c.lane, k: c.kind }; };
+    const hit = (a, b) => { const dx = b.x - a.x, dz = b.z - a.z; for (const [ux, uz] of [[a.fx, a.fz], [-a.fz, a.fx], [b.fx, b.fz], [-b.fz, b.fx]]) { const r = (q) => Math.abs(q.fx * ux + q.fz * uz) * q.L / 2 + Math.abs(-q.fz * ux + q.fx * uz) * HW; if (Math.abs(dx * ux + dz * uz) > r(a) + r(b)) return false; } return true; };
+    let nO = 0, at = '', red = 0, stuck = 0; const still = C.map(() => 0), p0 = X.CROSS.pass, Zs = X.CROSS.zones, front = (c, z) => { const R = c.lane.L1 - c.lane.L0, p = c.lane.dir > 0 ? c.u - c.lane.L0 : c.lane.L1 - c.u, d = (((p + c.L / 2 - z.s) % R) + R) % R; return d > R / 2 ? d - R : d; };
+    const pf = new Map();
+    for (let t = 0; t < REF_X.T; t += 0.5) { const U = C.map((c) => c.u); X.stepRoadCars(0.5);
+      const B = C.map(box).sort((a, b) => a.x - b.x);
+      for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length && B[j].x - B[i].x < 12; j++) if (B[i].l !== B[j].l && Math.abs(B[i].z - B[j].z) < 12 && hit(B[i], B[j])) { nO++; at = at || B[i].k + 'と' + B[j].k + ' (' + B[i].x.toFixed(0) + ',' + B[i].z.toFixed(0) + ')'; }
+      for (const z of Zs) for (const c of C) if (c.lane === z.L) { const f = front(c, z), k = z.L.z.indexOf(z) + ':' + C.indexOf(c), q = pf.get(k);
+        if (q !== undefined && q < 0 && f >= 0 && f < 12 && z.sig && !X.signalLit(z.sig, X.RDT()) && !X.signalLit({ kind: 'G', ph: z.sig.ph, g: z.sig.g }, X.RDT() - 4)) red++; pf.set(k, f); }      // 黄に変わる直前に入った車は除く(4秒)
+      C.forEach((c, i) => { still[i] = Math.abs(c.u - U[i]) < 0.02 ? still[i] + 0.5 : 0; if (c.lane.z && c.lane.z.length) stuck = Math.max(stuck, still[i]); }); }
+    const nP = X.CROSS.pass - p0;
+    ok('交差点で車が重ならない', nO === 0 && red === 0 && stuck <= REF_X.STUCK && nP >= REF_X.PASS && Zs.length >= 6 && !X.CROSS.full, '10分間:違う車線の車体が重ならない・赤で停止線を越えない・3分を超えて止まらない・100台以上が通る',
+      '重なり ' + nO + (at ? '(' + at + ')' : '') + '・赤で越えた ' + red + '・最長の停止 ' + stuck.toFixed(0) + '秒・通った ' + nP + '台・交差部 ' + Zs.length); }
+  /* 夜の灯火のにじみ(2026-12 利用者指示「灯火のひし形を直す」):灯1つに板1枚(カメラを向く・縁で消える)。位置は車種の灯の高さ・灯の芯は遠い車だけ */
+  { let e = null; const g = X.CARGLOW_GEO, t = (g.index ? g.index.count : g.attributes.position.array.length / 3) / 3, sh = { uniforms: {}, vertexShader: '#include <begin_vertex>\n#include <project_vertex>\n', fragmentShader: '#include <color_fragment>\n' };
+    if (t !== 8 || !g.attributes.aG) e = '板の数 ' + t; X.M_CARGLOW.onBeforeCompile(sh);
+    if (!/step\(r,1\.\)/.test(sh.fragmentShader) || !/1\.-r/.test(sh.fragmentShader) || !/mvPosition\.xy\+=aG\.xy/.test(sh.vertexShader)) e = e || '縁で消える板でない';
+    for (const k in X.VEH) { const q = X.CARLAMP_AT[k]; if (!q || q.some((v) => !isFinite(v)) || q[0] < 0.45 || q[0] > 1.15 || q[2] < 0.45 || q[2] > 1.6 || q[1] < 0.4 || q[1] > 1.2 || q[3] < 0.4 || q[3] > 1.2) e = e || k + ' の灯の位置 ' + (q || []).map((v) => v.toFixed(2)); }
+    const c = C[0], p = c.lane.pos(c.u); X.camera.position.set(p.x, X.terH(p.x, p.z) + 1.6, p.z); X.carsDraw(); const nF = Object.values(M).reduce((a, m) => a + m.count, 0), nD = C.filter((q) => q.mi >= 0).length;
+    if (C.lamps.count !== nF || C.glow.count !== nD) e = e || '芯 ' + C.lamps.count + '/遠い車 ' + nF + '・にじみ ' + C.glow.count + '/描く車 ' + nD;
+    ok('夜の車の灯火のにじみ', e === null, '板(縁で消える)・灯の高さは車種ごと・芯は遠い車だけ', e || '芯 ' + nF + '・にじみ ' + nD + '台'); }
   // 渋滞:幹線(環七・環八・線路に並ぶ幹線)の車線の密度と速さ
   const hl = X.RD_LANES.filter((L) => L.kind === '並' || REF_RD.HEAVY_X.some((h) => Math.abs(X.prjXY(L.cx, L.cz).s - h) < 40));
   const hlen = hl.reduce((a, L) => a + (L.L1 - L.L0), 0), hn = C.filter((c) => hl.indexOf(c.lane) >= 0).length;
