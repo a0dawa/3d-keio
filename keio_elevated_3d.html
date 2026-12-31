@@ -4197,6 +4197,10 @@ function edgeShift(st,edge,sg){
   const o0=t0.zf(st.x);
   return s=>t0.zf(clamp(s,t0.x0,t0.x1))-o0;
 }
+/* 列(s→off の関数 oF)の向き:線路の中心線の向きとの差[rad]=縁のずれの傾き。列が曲がる所(待避線がホームの端で曲がる駅。端で約11°)で、
+   列に置く物(戸・戸袋の端の柱と状態灯・継ぎ目・号車の板・床の案内)をこの向きに合わせる(2026-12 利用者指摘:以前は線路の中心線の向きのままで、
+   曲がる所の戸が段違いに並んでいた) */
+function rowYaw(s,oF){ return Math.atan((oF(s+0.25)-oF(s-0.25))/0.5); }
 /* ホームの付帯物:縁の点字ブロックと、ホーム端(短辺)の柵。
    x0..x1 がホームの範囲、offC が中心、hw が半幅。sh=[南の縁のずれ,北の縁のずれ](edgeShift。省略=まっすぐ) */
 function platDetail(S,x0,x1,offC,hw,y,o,sh){
@@ -5428,9 +5432,9 @@ for(const s of STA){
     { // 天井の照明器具の列(2026-12。tokyo-subway-simulator の canopy() の器具の列を参考):帯の両脇に 3.5m おき・長さ 1.4m の器具(枠と光る面)
       const yC=big?y+STD.CEIL:y+STD.CAN0, dx=Math.min(hw*0.55,1.9);
       for(let r=x0+6;r<x1-6;r+=3.5) for(const k of[-1,1]){
-        const o=pcs(r)+k*dx;
-        S.md.col(0x8d949b).box(SV,r,o,yC-0.07,yC,1.5,0.24,{skip:'+y'});
-        S.md.col(0xfbfaf2).box(SV,r,o,yC-0.085,yC-0.07,1.4,0.17,{skip:'+y'});
+        const o=pcs(r)+k*dx, yaw=rowYaw(r,pcs);     // 器具の向き=ホームの中心の線の向き(待避線の側の縁が曲がるホームの端で、線路の中心線と最大 5.4° 違う)
+        S.md.col(0x8d949b).box(SV,r,o,yC-0.07,yC,1.5,0.24,{skip:'+y',yaw:yaw});
+        S.md.col(0xfbfaf2).box(SV,r,o,yC-0.085,yC-0.07,1.4,0.17,{skip:'+y',yaw:yaw});
       }
     }
     // 駅名標(階段・EVの上を避ける)。中ほどの1枚は柱と柱の間(2026-12。以前は d=0 で、ホームの中ほどの柱が板を貫いていた)
@@ -7529,10 +7533,12 @@ const NIGHT=(function(){
   {
     const pts=[];
     for(const pl of PLATS)
-      for(let x=pl.x0+5;x<pl.x1-5;x+=7) pts.push([x,(pl.edge(x,-1)+pl.edge(x,1))/2,pl.lampY,pl.y+STD.PLAT,(pl.edge(x,1)-pl.edge(x,-1))/2]);   // 灯具は上屋・吊りレールの下(曲がる縁ではその s の中心)
-    const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),sc=new THREE.Vector3(1,1,1);
+    { const c=x=>(pl.edge(x,-1)+pl.edge(x,1))/2;                     // その s のホームの中心(曲がる縁では寄る)
+      for(let x=pl.x0+5;x<pl.x1-5;x+=7) pts.push([x,c(x),pl.lampY,pl.y+STD.PLAT,(pl.edge(x,1)-pl.edge(x,-1))/2,rowYaw(x,c)]); }   // 灯具は上屋・吊りレールの下。最後の値=線路の中心線からの向きの差
+    const m4=new THREE.Matrix4(),sc=new THREE.Vector3(1,1,1);
     const lamp=new THREE.InstancedMesh(new THREE.BoxGeometry(2.4,0.12,0.5),
       mkMat('MeshBasicMaterial',{color:glow(0xfff6e6),fog:false}),pts.length);
+    lamp.name='ホームの照明';
     /* 灯具のにじみ:灯具1つに板1枚。横長の灯具(長さ 2.4m)を線分とみなし、線分からの距離で縁へ消す(以前は半透明の箱で、四角い縁が見えた。2026-12 利用者指示)。
        板は画面の上で灯具の向きに沿わせてカメラへ向ける。PLAMP_R=にじみの幅[m] */
     const PLAMP_R=0.9, haloMat=lit({color:glow(0xfff0d8)});
@@ -7550,13 +7556,13 @@ const NIGHT=(function(){
      gr.addColorStop(0,'rgba(255,248,232,1)'); gr.addColorStop(0.55,'rgba(255,240,215,.45)'); gr.addColorStop(1,'rgba(0,0,0,0)');
      cx.fillStyle='#000';cx.fillRect(0,0,64,64);cx.fillStyle=gr;cx.fillRect(0,0,64,64);}
     const pg=new THREE.PlaneGeometry(1,1); pg.rotateX(-Math.PI/2);
-    const pool=new THREE.InstancedMesh(pg,lit({map:canvasTex(pc),color:glow(0x6e6658),opacity:1,polygonOffset:true,polygonOffsetFactor:-2}),pts.length);
+    const pool=new THREE.InstancedMesh(pg,lit({map:canvasTex(pc),color:glow(0x6e6658),opacity:1,polygonOffset:true,polygonOffsetFactor:-2}),pts.length); pool.name='ホームの照明の光だまり';
     const e=new THREE.Euler(), qq=new THREE.Quaternion(), ps=new THREE.Vector3();
     pts.forEach(function(p,i){
       const f=frame(p[0],p[1]);
-      m4.compose(new THREE.Vector3(f.x,p[2],f.z),q,sc);
+      e.set(0,-(f.a+p[5]),0); qq.setFromEuler(e);                   // 灯具・にじみ・光だまりの長さの向き=ホームの向き(2026-12-31 利用者指摘:灯具だけ向きを付けず東西に置いていて、最大 27° 斜めだった)
+      m4.compose(new THREE.Vector3(f.x,p[2],f.z),qq,sc);
       lamp.setMatrixAt(i,m4);halo.setMatrixAt(i,m4);
-      e.set(0,-f.a,0); qq.setFromEuler(e);
       m4.compose(new THREE.Vector3(f.x,p[3]+0.03,f.z),qq,ps.set(7.5,1,Math.max(2,p[4]*2-0.8)));
       pool.setMatrixAt(i,m4);
     });
@@ -11628,10 +11634,6 @@ const PSD_H=1.22, PSD_T=0.24;             // 高さ(ホーム面から)・戸袋
 const PSD_BODY=0xc5c9cc, PSD_RIM=0xa9aeb3, PSD_KICK=0x4c5054, PSD_SEAM=0x8d9298, PSD_LAMP=0xd23a2a, MARK_BLUE=0x2c5fb4;
 /* 戸袋(2026-12 京王の新型ホームドアの写真に合わせた):銀灰の板(約0.95m ごとの継ぎ目)・上の縁・足元の濃い灰の帯。開口の脇の支柱の上に
    状態表示灯(赤)。以前の白い箱と藍の帯は写真に無い */
-/* 列(s→off の関数 oF)の向き:線路の中心線の向きとの差[rad]=縁のずれの傾き。列が曲がる所(待避線がホームの端で曲がる駅。端で約11°)で、
-   列に置く物(戸・戸袋の端の柱と状態灯・継ぎ目・号車の板・床の案内)をこの向きに合わせる(2026-12 利用者指摘:以前は線路の中心線の向きのままで、
-   曲がる所の戸が段違いに並んでいた) */
-function rowYaw(s,oF){ return Math.atan((oF(s+0.25)-oF(s-0.25))/0.5); }
 function psdFixed(S,a,b,off0,y,sh){
   const yp=y+1.1, oA=s=>off0+(sh?sh(s):0);
   // 面する線路に沿う:列が曲がる所(待避線がホームの端で曲がる駅)は線路に沿って掃引する(2026-10-13:分岐を駅へ寄せて曲がりが急になり、
