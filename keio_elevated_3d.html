@@ -7533,8 +7533,17 @@ const NIGHT=(function(){
     const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),sc=new THREE.Vector3(1,1,1);
     const lamp=new THREE.InstancedMesh(new THREE.BoxGeometry(2.4,0.12,0.5),
       mkMat('MeshBasicMaterial',{color:glow(0xfff6e6),fog:false}),pts.length);
-    const halo=new THREE.InstancedMesh(new THREE.BoxGeometry(3.4,1.1,2.4),
-      lit({color:glow(0xfff0d8),opacity:0.18}),pts.length);
+    /* 灯具のにじみ:灯具1つに板1枚。横長の灯具(長さ 2.4m)を線分とみなし、線分からの距離で縁へ消す(以前は半透明の箱で、四角い縁が見えた。2026-12 利用者指示)。
+       板は画面の上で灯具の向きに沿わせてカメラへ向ける。PLAMP_R=にじみの幅[m] */
+    const PLAMP_R=0.9, haloMat=lit({color:glow(0xfff0d8)});
+    haloMat.onBeforeCompile=sh=>{
+      sh.vertexShader='attribute vec2 aG; varying vec3 vG;\n'+sh.vertexShader.replace('#include <project_vertex>',
+        '#include <project_vertex>\n { vec3 ax=mat3(modelViewMatrix)*mat3(instanceMatrix)*vec3(1.2,0.,0.); float h=length(ax.xy); vec2 d=h>.001?ax.xy/h:vec2(1.,0.), R=vec2('+PLAMP_R.toFixed(2)+');\n'+   // ax=灯具の半分の長さ・h=画面の上での長さ
+        '  vG=vec3(aG.x*(h+R.x),aG.y*R.y,h); mvPosition.xyz+=normalize(-mvPosition.xyz)*.3+ax*aG.x; mvPosition.xy+=d*R.x*aG.x+vec2(-d.y,d.x)*R.y*aG.y; gl_Position=projectionMatrix*mvPosition; }');
+      sh.fragmentShader='varying vec3 vG;\n'+sh.fragmentShader.replace('#include <color_fragment>',
+        '#include <color_fragment>\n { float r=length(vec2(max(abs(vG.x)-vG.z,0.),vG.y))/'+PLAMP_R.toFixed(2)+', k=max(0.,1.-r); diffuseColor.rgb*=.085*k*k; }'); };
+    haloMat.customProgramCacheKey=()=>'platglow1';
+    const halo=new THREE.InstancedMesh(lampGlowGeo,haloMat,pts.length); halo.name='ホームの照明のにじみ'; halo.frustumCulled=false;
     /* 床の光だまり:灯具の真下に、中心が明るく縁へ消える長円の面を加算で重ねる */
     const pc=document.createElement('canvas'); pc.width=pc.height=64;
     {const cx=pc.getContext('2d'), gr=cx.createRadialGradient(32,32,2,32,32,32);

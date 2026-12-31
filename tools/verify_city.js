@@ -1906,10 +1906,10 @@ if (X.ROADS_PL.length) {
           for (let t = 0; t < 60; t += 1.3) if (X.signalLit(l, t) !== X.signalLit(z.sig, t)) { e = e || '灯の色と車の従う信号が違う (' + p.x.toFixed(0) + ',' + p.z.toFixed(0) + ')'; break; } } }
       if (L.kind === '並') { on.sort((a, b) => a[0] - b[0]); for (let i = 1; i < on.length; i++) { pairs++; if (Math.abs(on[i][1] - on[i - 1][1]) % 60 < 0.01) same++; } } }
     ok('車が信号に従う', e === null && n >= 60 && nL >= 30 && same >= 0.7 * pairs, '信号のある交差部 60か所以上の全部で停止線で待つ・見える灯と同じ・幹線は隣と同じ時刻', e || n + 'か所・向く灯 ' + nL + '・同じ時刻 ' + same + '/' + pairs); }
-  { let h = null; X.scene.traverse((o) => { if (o.name === '街灯のにじみ') h = o; }); let e = h ? null : '無い';
+  for (const [NM, MIN] of [['街灯のにじみ', 200], ['ホームの照明のにじみ', 100]]) { let h = null; X.scene.traverse((o) => { if (o.name === NM) h = o; }); let e = h ? null : '無い';
     if (h) { const g = h.geometry, sh = { uniforms: {}, vertexShader: '#include <project_vertex>\n', fragmentShader: '#include <color_fragment>\n' }; h.material.onBeforeCompile(sh);
-      if (g.index.count !== 6 || !g.attributes.aG) e = '板1枚でない'; if (!/1\.-r/.test(sh.fragmentShader) || !/mvPosition\.xy\+=aG/.test(sh.vertexShader)) e = e || '縁で消える板でない'; if (h.frustumCulled !== false || h.mats.length < 200) e = e || '数 ' + h.mats.length; }
-    ok('街灯のにじみ', e === null, '灯1つに板1枚(カメラを向く・縁で消える)・200基以上', e || h.mats.length + '基'); }
+      if (g.index.count !== 6 || !g.attributes.aG) e = '板1枚でない'; if (!/1\.-r/.test(sh.fragmentShader) || !/mvPosition\.xy\+=(aG|d\*R\.x\*aG)/.test(sh.vertexShader)) e = e || '縁で消える板でない'; if (h.frustumCulled !== false || h.mats.length < MIN) e = e || '数 ' + h.mats.length; }
+    ok(NM, e === null, '灯1つに板1枚(カメラを向く・縁で消える)・' + MIN + '基以上', e || h.mats.length + '基'); }
   /* 夜の灯火のにじみ(2026-12 利用者指示「灯火のひし形を直す」):灯1つに板1枚(カメラを向く・縁で消える)。位置は車種の灯の高さ・灯の芯は遠い車だけ */
   { let e = null; const g = X.CARGLOW_GEO, t = (g.index ? g.index.count : g.attributes.position.array.length / 3) / 3, sh = { uniforms: {}, vertexShader: '#include <begin_vertex>\n#include <project_vertex>\n', fragmentShader: '#include <color_fragment>\n' };
     if (t !== 8 || !g.attributes.aG) e = '板の数 ' + t; X.M_CARGLOW.onBeforeCompile(sh);
